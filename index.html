@@ -1248,7 +1248,7 @@ function selectedCloseCount(report, rep) {
     const post = D.team_post_call_12h;
     const pre = teamPreCallPct(D);
     return `<section class="board scorecard-board${D.sales_followup ? ' has-sales-followup' : ''}" id="rep-scorecard"><div class="board-head"><div class="board-title">Rep Scorecard</div><div class="board-sub">${D.period ? "Weekly results" : "Monthly results"} + current follow-up coverage · click a metric for details</div></div>
-      <div class="board-table-scroll"><table><thead><tr><th>Rep</th><th>Show-up process<small>Target 90%</small></th><th>Show rate<small>Target 75%</small></th><th>Post-call adherence<small>Target 95%</small></th><th>Hot ≤72h<small>Target 95%</small></th><th>Warm/general ≤5d<small>Target 90%</small></th><th>${qualifiedClose(D) ? "Qualified close rate" : "Close rate"}<small>Target ${closeTarget}%</small></th><th>Cash collected<small>Scorecard target $90k</small></th><th>QA / 5<small>${D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome' ? 'Qualified calls · ' : ''}Target 4 / 5 · 80%</small></th>${D.sales_followup ? '<th>Second-call rate<small>Within 14 days · Target 50%</small></th><th>Follow-up slots used<small>10 per rep per week</small></th>' : ''}</tr></thead>
+      <div class="board-table-scroll"><table><thead><tr><th>Rep</th><th>Show-up process<small>Target 90%</small></th><th>Show rate<small>Target 75%</small></th><th>Post-call adherence<small>Target 95%</small></th><th>Hot ≤72h<small>Target 95%</small></th><th>Warm/general ≤5d<small>Target 90%</small></th><th>${qualifiedClose(D) ? "Qualified close rate" : "Close rate"}<small>Target ${closeTarget}%</small></th><th>Cash collected<small>Scorecard target $90k</small></th><th>QA / 5<small>${D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome' ? 'Qualified calls · ' : ''}Target 4 / 5 · 80%</small></th>${D.sales_followup ? `<th>Second-call rate<small>${D.sales_followup.version >= 3 ? 'Booked' : 'Held'} within 14 days · Target 50%</small></th><th>Follow-up slots used<small>10 per rep per week</small></th>` : ''}</tr></thead>
       <tbody>${rows}${historicalScorecardRow(D)}</tbody><tfoot><tr><td>Team Total</td><td>${rate(pre,90)}</td><td>${rate(D.team_show_rate,75)}</td><td>${rate(post.pct,95)}</td>${followupCell('team','hot_followup_72h')}${followupCell('team','warm_followup_5d')}<td>${financialButton('close','team',pctText(selectedCloseRate(D)),selectedCloseTone(D))}<small>${selectedCloseCount(D)}</small></td>${cashCell(D.team_cash_collected,'team')}${qaScoreCell(D.team_qa_score,D.team_qa_score_count)}${salesFollowupCells(D, D.sales_followup?.team, "team")}</tr></tfoot></table></div>
       ${D.sales_followup ? `<p class="scorecard-note">Follow-up slots · ${escapeHtml(D.sales_followup.slot_start ?? D.sales_followup.slot_week)} to ${escapeHtml(D.sales_followup.slot_end ?? D.sales_followup.slot_week_end)} Pacific. Appointment dates follow the selected reporting window. Team totals include calls without a listed active closer.</p>` : ''}
       <div class="scorecard-note"><strong>Post-call adherence</strong> ${D.scorecard_meta.post_call_scoring === 'category_average' ? 'averages the recap email/SMS and next-step completion rates.' : 'counts calls with a recap email/SMS and a completed next step.'} Next step means a task, follow-up meeting or scheduled SMS. Both checks use the 12-hour window, and actions during the call count. Pending calls are excluded until their full window expires. Lost, Disqualified, Qualified = No and no-show calls are excluded; other existing exemptions are retained.<br>Follow-up: current lead owner’s last outbound call attempt or sent SMS/email; assignment dates do not reset the clock. Percentages describe current-book coverage, with all booking dates included.<br>Cash: the Close Cash Collected field on the selected period’s won opportunities; missing values stay blank. This is grouped by date won, not payment receipt date. ${D.pip_close_rate ? 'Close rate divides won opportunities by unique booked leads. Show rate uses its separate occurred-call cohort.' : qualifiedClose(D) ? 'Qualified close rate divides won opportunities by eligible qualified shown calls in the selected period.' : 'Close rate divides wins by shown plus no-show first calls.'} Call and win totals include the historical subtotal; departed closers stay out of the active roster. Other scorecard aggregates use their displayed eligible rows.<br>Post-call and cash snapshot: ${escapeHtml(previewStamp(D.scorecard_meta.as_of))} · Follow-up: ${escapeHtml(previewStamp(D.scorecard_meta.followup_as_of))} · QA: ${escapeHtml(previewStamp(D.qa_score_meta?.generated_at))}. Pre-call process snapshot: ${escapeHtml(previewStamp(D.adherence_meta?.generated_at))}. Call metrics use the reporting cutoff above.</div></section>`;
@@ -1258,12 +1258,13 @@ function selectedCloseCount(report, rep) {
     if (!D.sales_followup) return '';
     if (!metrics) return '<td>—</td><td>—</td>';
     const {second_call: second, slots} = metrics;
+    const bookedRule = D.sales_followup.version >= 3;
     const name = index === 'team' ? 'Team Total' : D.reps[index].name;
     const button = (kind, label, value, tone) => `<button class="adherence-btn ${tone}" type="button"
       data-sales-followup="${kind}" data-sales-rep="${index}" aria-label="Open ${label} for ${escapeHtml(name)}">${value}</button>`;
     return `<td>${button('second_call', 'second-call details', pctText(second.rate), scoreTone(second.rate, second.target))}
-        <small>${second.held}/${second.eligible} eligible${second.pending ? ` · ${second.pending} pending` : ''}</small>
-        ${second.pending ? `<small>Provisional · ${second.observed_held}/${second.cohort} held so far</small>` : ''}
+        <small>${bookedRule ? `${second.booked} booked / ${second.showed} showed` : `${second.held}/${second.eligible} eligible`}${second.pending ? ` · ${second.pending} still open` : ''}</small>
+        ${!bookedRule && second.pending ? `<small>Provisional · ${second.observed_held}/${second.cohort} held so far</small>` : ''}
         ${index === 'team' && second.unattributed ? `<small>${second.unattributed} first calls without a listed active closer</small>` : ''}</td>
       <td>${button('slots', 'follow-up slot details', slots.target == null ? String(slots.used) : `${slots.used}/${slots.target}`, scoreTone(slots.target ? 100 * slots.used / slots.target : null, 100))}
         ${slots.planned ? `<small>${slots.planned} upcoming booked and included</small>` : ''}</td>`;
@@ -1276,7 +1277,7 @@ function selectedCloseCount(report, rep) {
       : `<span class="step-lead-name">${label}</span>`;
   }
 
-  function salesFollowupEvidence(kind, rows) {
+  function salesFollowupEvidence(kind, rows, bookedRule) {
     const basis = {
       assigned_closer: 'Closer listed on the Close appointment',
       unverified_assignment: 'No active closer listed',
@@ -1285,7 +1286,7 @@ function selectedCloseCount(report, rep) {
     };
     const rep = row => escapeHtml(row.rep || 'Unattributed');
     const cohorts = kind === 'second_call'
-      ? [['Held within 14 days', rows.filter(row => row.second)],
+      ? [[bookedRule ? 'Booked within 14 days' : 'Held within 14 days', rows.filter(row => row.second)],
          ['Window open', rows.filter(row => !row.second && row.pending)],
          ['Window closed', rows.filter(row => !row.second && !row.pending)]]
       : [['Held', rows.filter(row => row.state === 'held')],
@@ -1296,7 +1297,9 @@ function selectedCloseCount(report, rep) {
       ${items.length ? `<ul>${items.map(row => `<li>${salesFollowupLead(row)}
         <span class="step-lead-meta">${escapeHtml(previewStamp(row.starts_at))} · ${rep(row)} · ${escapeHtml(basis[row.basis] || '')}</span>
         ${row.deadline ? `<span class="step-lead-meta">14-day deadline · ${escapeHtml(previewStamp(row.deadline))}${row.pending ? ' · Provisional' : ''}</span>` : ''}
-        ${row.second ? `<span class="step-lead-meta">Second call held ${escapeHtml(previewStamp(row.second.starts_at))} · ${rep(row.second)}</span>` : ''}
+        ${row.second ? `<span class="step-lead-meta">${bookedRule
+          ? `Booked ${escapeHtml(previewStamp(row.second.booked_at))} · Meeting ${escapeHtml(previewStamp(row.second.starts_at))}`
+          : `Second call held ${escapeHtml(previewStamp(row.second.starts_at))}`} · ${rep(row.second)}</span>` : ''}
       </li>`).join('')}</ul>` : '<div class="step-empty">No appointments</div>'}</details>`).join('');
   }
 
@@ -1307,6 +1310,7 @@ function selectedCloseCount(report, rep) {
     const detail = team ? D.sales_followup.team : rep.sales_followup;
     const second = kind === 'second_call';
     const counts = detail[kind];
+    const bookedRule = D.sales_followup.version >= 3;
     const evidenceRoot = document.querySelector('meta[name="rep-followup-details"]')?.content;
     const release = initialData?.publication?.release_id;
     if (closeTimer) clearTimeout(closeTimer);
@@ -1314,7 +1318,7 @@ function selectedCloseCount(report, rep) {
     drawerEyebrow.textContent = second ? 'Second-call rate' : 'Follow-up slots used';
     drawerTitle.textContent = team ? 'Team Total' : rep.name;
     const description = second
-      ? `${counts.held} held / ${counts.eligible} eligible first calls · ${counts.pending} pending${team ? ` · ${counts.unattributed} unattributed` : ''}`
+      ? `${bookedRule ? `${counts.booked} booked / ${counts.showed} showed first calls` : `${counts.held} held / ${counts.eligible} eligible first calls`} · ${counts.pending} still open${team ? ` · ${counts.unattributed} unattributed` : ''}`
       : `${counts.held} held · ${counts.no_show} no-show · ${counts.planned} upcoming · ${counts.unresolved} unresolved${team ? ` · ${counts.unattributed} used without a listed active closer` : ''}`;
     const weekly = D.sales_followup.slot_weeks;
     const weeklyTarget = D.sales_followup.slot_weekly_target_per_rep ? D.sales_followup.slot_weekly_target_per_rep * (team ? D.reps.filter(row => !row.exclude_meetings).length : 1) : counts.target;
@@ -1332,7 +1336,7 @@ function selectedCloseCount(report, rep) {
     try {
       const response = await fetch(evidenceRoot + keys.map(encodeURIComponent).join('/'));
       if (!response.ok) throw new Error('Follow-up evidence unavailable');
-      evidence.innerHTML = salesFollowupEvidence(kind, (await response.json())[kind]);
+      evidence.innerHTML = salesFollowupEvidence(kind, (await response.json())[kind], bookedRule);
     } catch (error) {
       evidence.textContent = 'Appointment details are temporarily unavailable.';
     }
@@ -1754,11 +1758,13 @@ function selectedCloseCount(report, rep) {
     const rows = [['Rep','Revenue','Deals','Quota','% to Quota','Revenue per Booked Call','AOV','Booked','Shown','Qualified',D.pip_close_rate ? 'Close Rate / Unique Booked Leads (%)' : qualifiedClose(D) ? 'Qualified Close Rate (%)' : 'Close Rate / First Calls (%)','Show Rate','Qualification Rate','No Shows','Unresolved Outcomes','Pre-call Adherence','Post-call Adherence (%)',...(D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome'
       ? ['Qualified QA Score (/5)', 'Qualified QA Scored Calls', 'Qualified QA Score (%)']
       : ['QA Score (/5)', 'QA Scored Calls', 'QA Score (%)']),'Email/SMS <=12h AND Next Step Created <=12h (%)','12h Calls With Both Actions','12h Eligible Calls','12h Pending Calls','Hot <=72h (%)','Hot Overdue Leads','Warm General <=5d (%)','Warm General Overdue Leads','Cash Collected ($)','Cash Fields Filled','Cash Fields Missing']];
-    if (D.sales_followup) rows[0].push('Second-call rate (%)', 'Second calls held within 14 days',
-      'Eligible first calls', 'First calls pending', 'Follow-up slots used', 'Follow-up slot target (weekly)',
+    const bookedRule = D.sales_followup?.version >= 3;
+    if (D.sales_followup) rows[0].push('Second-call rate (%)', bookedRule ? 'Second calls booked within 14 days' : 'Second calls held within 14 days',
+      bookedRule ? 'Showed first calls' : 'Eligible first calls', 'First calls with window still open', 'Follow-up slots used', 'Follow-up slot target (weekly)',
       'Upcoming follow-up bookings (included in slots used)', 'Follow-up period start (Pacific)', 'Follow-up period end (Pacific)');
     const salesFollowupCsv = data => D.sales_followup ? [
-      pctText(data?.second_call.rate), data?.second_call.held ?? '', data?.second_call.eligible ?? '',
+      pctText(data?.second_call.rate), (bookedRule ? data?.second_call.booked : data?.second_call.held) ?? '',
+      (bookedRule ? data?.second_call.showed : data?.second_call.eligible) ?? '',
       data?.second_call.pending ?? '', data?.slots.used ?? '', data?.slots.target ?? '',
       data?.slots.planned ?? '', D.sales_followup.slot_start ?? D.sales_followup.slot_week,
       D.sales_followup.slot_end ?? D.sales_followup.slot_week_end,
