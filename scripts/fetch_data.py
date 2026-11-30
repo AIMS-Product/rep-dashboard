@@ -88,6 +88,7 @@ REP_QUOTAS = {
     "Robin Perkins": 100_000,
     "Luke Herman": 100_000,
     "Ariella Irvine": 100_000,
+    "Mike Hoffman": 100_000,
 }
 # Departed closers have no active row; their earned revenue remains in team totals.
 
