@@ -955,6 +955,9 @@ function selectedCloseCount(report, rep) {
     if (n >= 1000) return '$' + (n/1000).toFixed(1) + 'K';
     return '$' + n.toFixed(0);
   }
+  function money(value) {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
+  }
   function moneyOrNA(value) { return value == null ? 'N/A' : fmt$(value); }
 
   function toPST(s) {
@@ -987,7 +990,7 @@ function selectedCloseCount(report, rep) {
   }
   function repLabel(r) {
     const tag = r.is_manager ? '<span class="mgr-tag">(mgr)</span>' : r.is_lead ? '<span class="mgr-tag">(lead)</span>' : '';
-    return `<span class="rep-name">${r.name}</span>${tag}`;
+    return `<span class="rep-name">${escapeHtml(r.name)}</span>${tag}`;
   }
   function pctText(value) { return value == null ? '—' : value + '%'; }
   function closeRateTarget(report) {
@@ -1014,9 +1017,9 @@ function selectedCloseCount(report, rep) {
       return cohorts && Object.values(cohorts).some(leads => leads.length > 0);
     }));
     if (!hasDetails) {
-      return `<button class="adherence-btn" type="button" disabled aria-label="No ${label} adherence data for ${r.name}">—</button>`;
+      return `<button class="adherence-btn" type="button" disabled aria-label="No ${label} adherence data for ${escapeHtml(r.name)}">—</button>`;
     }
-    return `<button class="adherence-btn ${scoreTone(value, phase === 'post_call' && r.post_call_12h ? 95 : 90)}" type="button" data-adherence-rep="${repIndex}" data-adherence-phase="${phase}" aria-label="Open ${label} adherence details for ${r.name}, ${value == null ? 'no eligible score' : `${value} percent`}">${pctText(value)}</button>`;
+    return `<button class="adherence-btn ${scoreTone(value, phase === 'post_call' && r.post_call_12h ? 95 : 90)}" type="button" data-adherence-rep="${repIndex}" data-adherence-phase="${phase}" aria-label="Open ${label} adherence details for ${escapeHtml(r.name)}, ${value == null ? 'no eligible score' : `${value} percent`}">${pctText(value)}</button>`;
   }
 
   function adherenceStepValue(r, key) {
@@ -1452,7 +1455,7 @@ function selectedCloseCount(report, rep) {
             <div class="kpi-label">Today&rsquo;s Closers</div>
             <div class="closers-grid">
               ${D.today_closers.map(c => `
-                <div class="closer-name">${c.name}${c.deals > 1 ? ' <span class="closer-count">x '+c.deals+'</span>' : ''}</div>
+                <div class="closer-name">${escapeHtml(c.name)}${c.deals > 1 ? ' <span class="closer-count">x '+c.deals+'</span>' : ''}</div>
                 <div class="closer-val">$${c.total.toLocaleString('en-US',{maximumFractionDigits:0})}</div>
               `).join('')}
             </div>
