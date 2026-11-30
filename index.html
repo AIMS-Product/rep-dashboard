@@ -1313,8 +1313,8 @@ function selectedCloseCount(report, rep) {
     const rep = row => escapeHtml(row.rep || 'Unattributed');
     const cohorts = kind === 'second_call'
       ? [[bookedRule ? 'Booked within 14 days' : 'Held within 14 days', rows.filter(row => row.second)],
-         ['Window open', rows.filter(row => !row.second && row.pending)],
-         ['Window closed', rows.filter(row => !row.second && !row.pending)]]
+         ['Still open', rows.filter(row => !row.second && row.pending)],
+         ['Window expired', rows.filter(row => !row.second && !row.pending)]]
       : [['Held', rows.filter(row => row.state === 'held')],
          ['No-show', rows.filter(row => row.state === 'no_show')],
          ['Upcoming booked', rows.filter(row => row.state === 'planned')],
@@ -1322,7 +1322,7 @@ function selectedCloseCount(report, rep) {
     return cohorts.map(([label, items]) => `<details class="step-cohort" open><summary>${label} (${items.length})</summary>
       ${items.length ? `<ul>${items.map(row => `<li>${salesFollowupLead(row)}
         <span class="step-lead-meta">${escapeHtml(previewStamp(row.starts_at))} · ${rep(row)} · ${escapeHtml(basis[row.basis] || '')}</span>
-        ${row.deadline ? `<span class="step-lead-meta">14-day deadline · ${escapeHtml(previewStamp(row.deadline))}${row.pending ? ' · Provisional' : ''}</span>` : ''}
+        ${row.deadline ? `<span class="step-lead-meta">${row.pending ? 'Book by' : '14-day deadline'} ${escapeHtml(previewStamp(row.deadline))}</span>` : ''}
         ${row.second ? `<span class="step-lead-meta">${bookedRule
           ? `Booked ${escapeHtml(previewStamp(row.second.booked_at))} · Meeting ${escapeHtml(previewStamp(row.second.starts_at))}`
           : `Second call held ${escapeHtml(previewStamp(row.second.starts_at))}`} · ${rep(row.second)}</span>` : ''}
@@ -1337,30 +1337,43 @@ function selectedCloseCount(report, rep) {
     const second = kind === 'second_call';
     const counts = detail[kind];
     const bookedRule = D.sales_followup.version >= 3;
+    const expired = second && bookedRule ? counts.showed - counts.booked - counts.pending : null;
     const evidenceRoot = document.querySelector('meta[name="rep-followup-details"]')?.content;
     const release = initialData?.publication?.release_id;
+    const owner = team ? 'team' : rep.rep_owner_id;
+    const railwayScorecard = new URL('https://sales-dashboards-production.up.railway.app/rep/');
+    if (D.period?.key) railwayScorecard.searchParams.set('period', D.period.key);
+    railwayScorecard.searchParams.set('followup', kind);
+    railwayScorecard.searchParams.set('followupRep', owner);
+    const accessHelp = location.origin === railwayScorecard.origin
+      ? '<p>Open your private Railway dashboard access link in this browser, then reopen this metric to see the appointments.</p>'
+      : `<p>Lead appointments are available through your private Railway dashboard access.</p><a href="${escapeHtml(railwayScorecard.href)}">Open appointment details in Railway</a>`;
     if (closeTimer) clearTimeout(closeTimer);
     drawerTrigger = trigger;
     drawerEyebrow.textContent = second ? 'Second-call rate' : 'Follow-up slots used';
     drawerTitle.textContent = team ? 'Team Total' : rep.name;
     const description = second
-      ? `${bookedRule ? `${counts.booked} booked / ${counts.showed} showed first calls` : `${counts.held} held / ${counts.eligible} eligible first calls`} · ${counts.pending} still open${team ? ` · ${counts.unattributed} unattributed` : ''}`
+      ? `${bookedRule ? `${counts.booked} booked / ${counts.showed} showed first calls` : `${counts.held} held / ${counts.eligible} eligible first calls`} · ${counts.pending} still open${expired == null ? '' : ` · ${expired} expired`}${team ? ` · ${counts.unattributed} unattributed` : ''}`
       : `${counts.held} held · ${counts.no_show} no-show · ${counts.planned} upcoming · ${counts.unresolved} unresolved${team ? ` · ${counts.unattributed} used without a listed active closer` : ''}`;
     const weekly = D.sales_followup.slot_weeks;
     const weeklyTarget = D.sales_followup.slot_weekly_target_per_rep ? D.sales_followup.slot_weekly_target_per_rep * (team ? D.reps.filter(row => !row.exclude_meetings).length : 1) : counts.target;
     const breakdown = !second && weekly ? `<details class="step-cohort"><summary>Weekly capacity</summary><ul>
       ${weekly.map((week, index) => `<li>${escapeHtml(week.start)} to ${escapeHtml(week.end)} · ${detail.weekly_used[index]}/${weeklyTarget} used</li>`).join('')}</ul></details>` : '';
     drawerContent.innerHTML = `<div class="drawer-score"><div class="drawer-score-value">${second ? pctText(counts.rate) : counts.target == null ? String(counts.used) : `${counts.used}/${counts.target}`}</div><div class="drawer-score-label" id="drawerDescription">${description}</div></div>
-      ${breakdown}<div id="salesFollowupEvidence" role="status">${evidenceRoot ? 'Loading appointment details…' : 'Appointment details are available in the private Railway scorecard.'}</div>`;
+      ${breakdown}<div id="salesFollowupEvidence" role="status">${evidenceRoot && release ? 'Loading appointment details…' : accessHelp}</div>`;
     const evidence = drawerContent.querySelector('#salesFollowupEvidence');
     drawer.hidden = false;
     document.body.classList.add('drawer-open');
     app.inert = true;
     requestAnimationFrame(() => { drawer.classList.add('is-open'); drawerClose.focus(); });
     if (!evidenceRoot || !release) return;
-    const keys = [release, D.sales_followup.period, team ? 'team' : rep.rep_owner_id];
+    const keys = [release, D.sales_followup.period, owner];
     try {
       const response = await fetch(evidenceRoot + keys.map(encodeURIComponent).join('/'));
+      if (response.status === 403) {
+        evidence.innerHTML = accessHelp;
+        return;
+      }
       if (!response.ok) throw new Error('Follow-up evidence unavailable');
       evidence.innerHTML = salesFollowupEvidence(kind, (await response.json())[kind], bookedRule);
     } catch (error) {
@@ -1408,6 +1421,17 @@ function selectedCloseCount(report, rep) {
     else url.searchParams.delete('period');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
     render(data);
+  }
+
+  function openLinkedSalesFollowup(report, query) {
+    const metric = query.get('followup');
+    if (metric !== 'second_call' && metric !== 'slots') return;
+    const period = query.get('period');
+    if (!report.sales_followup || (period && period !== report.period?.key)) return;
+    const owner = query.get('followupRep');
+    const index = owner === 'team' ? 'team' : report.reps.findIndex(rep => rep.rep_owner_id === owner);
+    if (index === -1) return;
+    app.querySelector(`[data-sales-followup="${metric}"][data-sales-rep="${index}"]`)?.click();
   }
 
   function render(D) {
@@ -1770,7 +1794,10 @@ function selectedCloseCount(report, rep) {
   if (initialData) {
     app.innerHTML = '';
     if (initialDailyView) renderDaily(initialData);
-    else selectReportingPeriod(query.get('period'));
+    else {
+      selectReportingPeriod(query.get('period'));
+      openLinkedSalesFollowup(window._dashData, query);
+    }
   }
 
   // Keep the existing five-minute live dashboard refresh on the shared reporting path.
