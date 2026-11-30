@@ -1329,6 +1329,24 @@ function selectedCloseCount(report, rep) {
       </li>`).join('')}</ul>` : '<div class="step-empty">No appointments</div>'}</details>`).join('');
   }
 
+  function publicSecondCallBreakdown(counts, bookedRule) {
+    const breakdown = [
+      [bookedRule ? 'Booked within 14 days' : 'Held within 14 days',
+        bookedRule ? counts.booked : counts.held,
+        bookedRule ? 'A second call was booked within 14 days of the first call.'
+          : 'A second call took place within 14 days of the first call.'],
+      ['Still open', counts.pending,
+        'No second call has been booked, and the 14-day window is still open.'],
+    ];
+    if (bookedRule) breakdown.push(['Window expired', counts.showed - counts.booked - counts.pending,
+      'The 14-day window ended without a second call booked.']);
+    return `<article class="step-card">
+      ${breakdown.map(([label, count, description]) => `<div class="step-cohort">
+        <strong>${label} (${count})</strong><p class="step-lead-meta">${description}</p></div>`).join('')}
+      <p class="drawer-rule-note">Lead names and appointment details are private.</p>
+    </article>`;
+  }
+
   async function openSalesFollowupDrawer(D, trigger) {
     const kind = trigger.dataset.salesFollowup;
     const team = trigger.dataset.salesRep === 'team';
@@ -1345,6 +1363,7 @@ function selectedCloseCount(report, rep) {
     if (D.period?.key) railwayScorecard.searchParams.set('period', D.period.key);
     railwayScorecard.searchParams.set('followup', kind);
     railwayScorecard.searchParams.set('followupRep', owner);
+    const publicSecondCall = second && !evidenceRoot;
     const accessHelp = location.origin === railwayScorecard.origin
       ? '<p>Open your private Railway dashboard access link in this browser, then reopen this metric to see the appointments.</p>'
       : `<p>Lead appointments are available through your private Railway dashboard access.</p><a href="${escapeHtml(railwayScorecard.href)}">Open appointment details in Railway</a>`;
@@ -1360,7 +1379,9 @@ function selectedCloseCount(report, rep) {
     const breakdown = !second && weekly ? `<details class="step-cohort"><summary>Weekly capacity</summary><ul>
       ${weekly.map((week, index) => `<li>${escapeHtml(week.start)} to ${escapeHtml(week.end)} · ${detail.weekly_used[index]}/${weeklyTarget} used</li>`).join('')}</ul></details>` : '';
     drawerContent.innerHTML = `<div class="drawer-score"><div class="drawer-score-value">${second ? pctText(counts.rate) : counts.target == null ? String(counts.used) : `${counts.used}/${counts.target}`}</div><div class="drawer-score-label" id="drawerDescription">${description}</div></div>
-      ${breakdown}<div id="salesFollowupEvidence" role="status">${evidenceRoot && release ? 'Loading appointment details…' : accessHelp}</div>`;
+      ${breakdown}<div id="salesFollowupEvidence">${publicSecondCall
+        ? publicSecondCallBreakdown(counts, bookedRule)
+        : evidenceRoot && release ? 'Loading appointment details…' : accessHelp}</div>`;
     const evidence = drawerContent.querySelector('#salesFollowupEvidence');
     drawer.hidden = false;
     document.body.classList.add('drawer-open');
