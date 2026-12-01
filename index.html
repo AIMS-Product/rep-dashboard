@@ -588,6 +588,11 @@
   .drawer-score-note { margin-top: 3px; color: var(--text-muted); font-size: 10px; line-height: 1.45; }
   .step-list { display: grid; gap: 12px; }
   .step-card { padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
+  .close-source-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .close-source-table caption { margin-bottom: 8px; text-align: left; font-weight: 700; }
+  .close-source-table th, .close-source-table td { padding: 8px 4px; border-bottom: 1px solid var(--border); }
+  .close-source-table tbody th { text-align: left; font-weight: 500; }
+  .close-source-table th:not(:first-child), .close-source-table td { text-align: right; font-variant-numeric: tabular-nums; }
   .step-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .step-name { font-size: 13px; font-weight: 750; }
   .step-pct { font-family: var(--mono); font-size: 18px; font-weight: 800; }
@@ -1185,24 +1190,47 @@ function selectedCloseCount(report, rep) {
   }
 
   function financialButton(metric, index, label, tone = '') {
-    return `<button class="adherence-btn ${tone}" type="button" data-financial-metric="${metric}" data-financial-rep="${index}" aria-label="Open ${metric === 'close' ? 'close rate' : 'cash collected'} lead details for ${index === 'team' ? 'Team' : escapeHtml(window._dashData.reps[index].name)}">${label}</button>`;
+    const name = index === 'team' ? 'Team total' : index === 'historical' ? 'Historical closers' : window._dashData.reps[index].name;
+    return `<button class="adherence-btn ${tone}" type="button" data-financial-metric="${metric}" data-financial-rep="${index}" aria-haspopup="dialog" aria-label="Open ${metric === 'close' ? 'close rate' : 'cash collected'} details for ${escapeHtml(name)}">${label}</button>`;
+  }
+
+  function closeRateBySource(D, rep) {
+    return D.pip_close_rate?.selected ? previewCloseGroup(D, rep)?.by_source : undefined;
+  }
+
+  function closeSourceTable(rows) {
+    if (!rows?.length) return '';
+    return `<article class="step-card"><table class="close-source-table">
+      <caption>Close rate by lead source</caption>
+      <thead><tr><th scope="col">Lead source</th><th scope="col">Booked leads</th>
+        <th scope="col">Wins</th><th scope="col">Close rate</th></tr></thead>
+      <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.source)}</th>
+        <td>${row.booked}</td><td>${row.wins}</td><td>${row.rate == null ? 'Unavailable' : pctText(row.rate)}</td></tr>`).join('')}</tbody>
+    </table></article>`;
   }
 
   function openFinancialDrawer(D, trigger) {
-    const team = trigger.dataset.financialRep === 'team';
-    const rep = team ? null : D.reps[Number(trigger.dataset.financialRep)];
+    const index = trigger.dataset.financialRep;
+    const team = index === 'team';
+    const historical = index === 'historical';
+    const rep = team ? null : historical ? D.historical_closers : D.reps[Number(index)];
     const cash = trigger.dataset.financialMetric === 'cash';
     const details = team ? D.team_financial_details : rep.financial_details;
     const metric = cash ? (team ? D.team_cash_collected : rep.cash_collected) : null;
-    const leads = cash ? details.cash_opportunities : details.closed_leads;
+    const leads = cash ? details.cash_opportunities : details?.closed_leads;
     const amount = cash ? (metric.amount == null ? '—' : money(metric.amount)) : pctText(selectedCloseRate(D, rep));
-    const name = team ? 'Team Total' : rep.name;
+    const name = team ? 'Team Total' : historical ? 'Historical closers' : rep.name;
     const list = (rows, title) => `<details class="step-cohort" open><summary>${title} (${rows.length})</summary>${rows.length ? `<ul>${rows.map(lead => `<li><a class="step-lead-name" href="${escapeHtml(lead.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(lead.name)} ↗</a><span class="step-lead-meta">Won: ${escapeHtml(lead.date_won || 'Not recorded')}${cash ? ` · Cash collected: ${lead.cash_amount == null ? 'Missing field value' : money(lead.cash_amount)}` : ''}</span></li>`).join('')}</ul>` : '<div class="step-empty">No leads</div>'}</details>`;
     if (closeTimer) clearTimeout(closeTimer);
     drawerTrigger = trigger;
     drawerEyebrow.textContent = cash ? 'Cash collected' : 'Close rate';
     drawerTitle.textContent = name;
-    drawerContent.innerHTML = `<div class="drawer-score"><div class="drawer-score-value">${amount}</div><div><div class="drawer-score-label" id="drawerDescription">${cash ? `${metric.recorded}/${metric.opportunities} cash fields filled · ${metric.missing} missing` : selectedCloseCount(D, rep)}</div><p class="drawer-score-note">${cash ? 'Won opportunities in this month’s cash reporting group.' : `Won opportunities by date won ÷ ${closeDenominatorLabel(D)}. The list below shows the won opportunities.`}</p></div></div><article class="step-card">${cash ? list(leads.filter(row => row.cash_amount != null),'Cash field recorded') + list(leads.filter(row => row.cash_amount == null),'Cash field missing') : list(leads,D.closed_grain === 'opportunity' ? 'Closed opportunities' : 'Closed leads')}</article><p class="drawer-rule-note">${cash ? 'Uses the Close Cash Collected field, grouped by opportunity date won. Missing values are not treated as zero. Each row is one opportunity; a lead can have multiple opportunities.' : (D.closed_grain === 'opportunity' ? 'Each won opportunity counts once under the shared MTD rules. ' : 'Each closed lead counts once. ') + 'Wins and first calls retain separate date cohorts. Team closed totals include historical earned deals.'} Click a lead name to open Close.</p>`;
+    const leadList = leads ? `<article class="step-card">${cash
+      ? list(leads.filter(row => row.cash_amount != null), 'Cash field recorded') + list(leads.filter(row => row.cash_amount == null), 'Cash field missing')
+      : list(leads, D.closed_grain === 'opportunity' ? 'Closed opportunities' : 'Closed leads')}</article>` : '';
+    drawerContent.innerHTML = `<div class="drawer-score"><div class="drawer-score-value">${amount}</div><div><div class="drawer-score-label" id="drawerDescription">${cash ? `${metric.recorded}/${metric.opportunities} cash fields filled · ${metric.missing} missing` : selectedCloseCount(D, rep)}</div><p class="drawer-score-note">${cash ? 'Won opportunities in this month’s cash reporting group.' : `Won opportunities by date won ÷ ${closeDenominatorLabel(D)}.`}</p></div></div>
+      ${cash ? '' : closeSourceTable(closeRateBySource(D, rep))}${leadList}
+      <p class="drawer-rule-note">${cash ? 'Uses the Close Cash Collected field, grouped by opportunity date won. Missing values are not treated as zero. Each row is one opportunity; a lead can have multiple opportunities.' : (D.closed_grain === 'opportunity' ? 'Each won opportunity counts once under the shared MTD rules. ' : 'Each closed lead counts once. ') + 'Wins and first calls retain separate date cohorts. Team closed totals include historical earned deals.'}${leads?.length ? ' Click a lead name to open Close.' : ''}</p>`;
     drawer.hidden = false;
     document.body.classList.add('drawer-open');
     app.inert = true;
@@ -1219,8 +1247,12 @@ function selectedCloseCount(report, rep) {
 
   function historicalScorecardRow(D) {
     const h = D.historical_closers;
-    if (!h || !(h.booked || h.deals)) return '';
-    return `<tr class="historical-row"><td>Historical closers</td><td>—</td><td>${pctText(h.show_rate)}<small>${h.shown}/${h.booked} calls</small></td><td>—</td><td>—</td><td>—</td><td>${pctText(selectedCloseRate(D, h))}<small>${selectedCloseCount(D, h)}</small></td><td>—</td><td>—</td>${D.sales_followup ? '<td>—</td><td>—</td>' : ''}</tr>`;
+    if (!h) return '';
+    const sources = closeRateBySource(D, h);
+    if (!(h.booked || h.deals || sources?.length)) return '';
+    const value = pctText(selectedCloseRate(D, h));
+    const close = sources?.length ? financialButton('close', 'historical', value, selectedCloseTone(D, h)) : value;
+    return `<tr class="historical-row"><td>Historical closers</td><td>—</td><td>${pctText(h.show_rate)}<small>${h.shown}/${h.booked} calls</small></td><td>—</td><td>—</td><td>—</td><td>${close}<small>${selectedCloseCount(D, h)}</small></td><td>—</td><td>—</td>${D.sales_followup ? '<td>—</td><td>—</td>' : ''}</tr>`;
   }
 
   function renderScorecardBoard(D) {
@@ -1579,11 +1611,16 @@ function selectedCloseCount(report, rep) {
 
     // ── BOARD 2: Opps Closed
     const dealSorted = [...reps].sort((a,b) => b.deals - a.deals);
-    const closeTarget = closeRateTarget(D);
+    const closeValue = (rep, index) => {
+      const label = pctText(selectedCloseRate(D, rep));
+      const tone = selectedCloseTone(D, rep, 'deals');
+      return closeRateBySource(D, rep)?.length ? financialButton('close', index, label, tone)
+        : `<span class="${tone}">${label}</span>`;
+    };
     const b2Rows = dealSorted.map((r,i) => `<tr>
       <td><span class="${rkC(i)}">${i+1}</span>${repLabel(r)}</td>
       <td>${r.deals}</td>
-      <td><span class="${selectedCloseTone(D,r,'deals')}">${r.exclude_meetings ? '—' : pctText(selectedCloseRate(D,r))}</span></td>
+      <td>${r.exclude_meetings ? '—' : closeValue(r, D.reps.indexOf(r))}</td>
       <td>${moneyOrNA(r.aov)}</td>
     </tr>`).join('');
     const board2 = `
@@ -1593,8 +1630,8 @@ function selectedCloseCount(report, rep) {
         <table>
           <colgroup><col style="width:44%"><col style="width:14%"><col style="width:20%"><col style="width:22%"></colgroup>
           <thead><tr><th>Rep</th><th>Deals</th><th title="Won opportunities by date won divided by ${closeDenominatorLabel(D)}">${qualifiedClose(D) ? 'Qualified Close %' : 'Close %'}</th><th title="Month-to-date revenue divided by deals closed this month">AOV</th></tr></thead>
-          <tbody>${b2Rows}${hasHistorical ? `<tr class="historical-row"><td>Historical closers</td><td>${hist.deals}</td><td>${pctText(selectedCloseRate(D,hist))}</td><td>${moneyOrNA(hist.deals ? hist.revenue/hist.deals : null)}</td></tr>` : ''}</tbody>
-          <tfoot><tr><td>Team Total</td><td>${D.total_deals}</td><td><span class="${selectedCloseTone(D,null,'deals')}">${pctText(selectedCloseRate(D))}</span></td><td>${moneyOrNA(D.team_aov)}</td></tr></tfoot>
+          <tbody>${b2Rows}${hasHistorical ? `<tr class="historical-row"><td>Historical closers</td><td>${hist.deals}</td><td>${closeValue(hist, 'historical')}</td><td>${moneyOrNA(hist.deals ? hist.revenue/hist.deals : null)}</td></tr>` : ''}</tbody>
+          <tfoot><tr><td>Team Total</td><td>${D.total_deals}</td><td>${closeValue(null, 'team')}</td><td>${moneyOrNA(D.team_aov)}</td></tr></tfoot>
         </table>
         </div>
       </div>`;
