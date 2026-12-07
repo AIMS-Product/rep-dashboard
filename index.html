@@ -1210,14 +1210,18 @@ function totalShowCalls({shown, no_show, canceled}) {
   function qaScoreCell(D, index) {
     const team = index === 'team';
     const rep = team ? null : D.reps[index];
-    const score = team ? D.team_qa_score : rep.qa_score;
-    const count = team ? D.team_qa_score_count : rep.qa_score_count;
-    const allCount = (team ? D.team_qa_all : rep.qa_all)?.count ?? 0;
+    const qualifiedScore = team ? D.team_qa_score : rep.qa_score;
+    const qualifiedCount = team ? D.team_qa_score_count : rep.qa_score_count;
+    const all = team ? D.team_qa_all : rep.qa_all;
+    const allCount = all?.count ?? 0;
+    const useAll = !(qualifiedScore != null && qualifiedCount > 0) && all?.score != null && allCount > 0;
+    const score = useAll ? all.score : qualifiedScore;
+    const count = useAll ? allCount : qualifiedCount;
     const hasScore = score != null && count > 0;
     const percent = hasScore ? score / 5 * 100 : null;
     const tone = hasScore ? rc(percent, 80, 60) : '';
     const value = hasScore ? `${Number(score).toFixed(2)} / 5` : allCount ? 'View QA' : '—';
-    const sample = hasScore ? `${percent.toFixed(1)}% · ${count} ${count === 1 ? 'call' : 'calls'}`
+    const sample = hasScore ? `${percent.toFixed(1)}% · ${count} ${count === 1 ? 'call' : 'calls'}${useAll ? ' · All scored' : ''}`
       : allCount ? `${allCount} scored in Avoma` : '';
     const label = team ? 'Team total' : rep.name;
     const trigger = Array.isArray(D.qa_score_meta?.steps)
@@ -1264,7 +1268,7 @@ function totalShowCalls({shown, no_show, canceled}) {
     drawerTitle.textContent = team ? 'Team total' : rep.name;
     drawerContent.innerHTML = `${all && D.qa_score_meta.available ? `<label class="daily-date-label qa-scope">Call scope
       <select id="qaScope"><option value="qualified">Qualified calls</option>
-      <option value="all" ${!qualified.count && all.count ? 'selected' : ''}>All scored calls</option></select></label>` : ''}
+      <option value="all" ${!(qualified.score != null && qualified.count > 0) && all.count > 0 ? 'selected' : ''}>All scored calls</option></select></label>` : ''}
       <div id="qaDetails"></div>`;
     const selector = document.getElementById('qaScope');
     const content = document.getElementById('qaDetails');
@@ -1621,15 +1625,106 @@ function totalShowCalls({shown, no_show, canceled}) {
     render(data);
   }
 
+  const FIRST_CALL_RULES = {
+    booked: {label: 'Booked', unit: 'calls', rule: 'First calls with a Shown or No Show outcome.'},
+    shown: {label: 'Shown', unit: 'calls', rule: 'First calls marked Completed in Close.'},
+    qualified: {label: 'Qualified', unit: 'leads', rule: 'Leads counted from booked first calls with Qualified (Opp) = Yes in Close.'},
+  };
+
+  function firstCallCount(D, scope, metric) {
+    if (scope === 'team') return D[`total_${metric}`];
+    if (scope === 'historical') return D.historical_closers[metric];
+    return D.reps[Number(scope)][metric];
+  }
+
+  function firstCallButton(D, scope, metric, fallback = '—') {
+    const count = firstCallCount(D, scope, metric);
+    if (count == null) return fallback;
+    if (!D.first_call_breakdown) return count;
+    const name = scope === 'team' ? 'Team total'
+      : scope === 'historical' ? 'Historical closers' : D.reps[Number(scope)].name;
+    return `<button class="daily-metric-btn" type="button" aria-haspopup="dialog"
+      aria-label="${escapeHtml(name)} · ${FIRST_CALL_RULES[metric].label} · ${count}"
+      data-first-call="${metric}" data-first-call-scope="${scope}">${count}</button>`;
+  }
+
+  async function openFirstCallDrawer(D, trigger) {
+    const metric = trigger.dataset.firstCall;
+    const scope = trigger.dataset.firstCallScope;
+    const { label, unit, rule } = FIRST_CALL_RULES[metric];
+    const count = firstCallCount(D, scope, metric);
+    const rep = D.reps[Number(scope)];
+    const historical = scope === 'historical';
+    const owner = rep?.rep_owner_id ?? scope;
+    const byDay = D.first_call_breakdown[owner];
+    const daily = Object.entries(byDay).filter(([, totals]) => totals[metric] > 0)
+      .sort(([a], [b]) => b.localeCompare(a));
+    const origin = 'https://sales-dashboards-production.up.railway.app';
+    const railway = new URL('/rep/', origin);
+    if (D.period?.key) railway.searchParams.set('period', D.period.key);
+    railway.searchParams.set('followup', metric);
+    railway.searchParams.set('followupRep', owner);
+    const accessHelp = location.origin === origin
+      ? '<p>Open your private Railway dashboard access link in this browser to view the Close records.</p>'
+      : `<p><a href="${escapeHtml(railway.href)}">View Close records with dashboard access ↗</a></p>`;
+    const evidenceRoot = document.querySelector('meta[name="rep-followup-details"]')?.content;
+    const release = initialData?.publication?.release_id;
+    const canLoadRecords = count > 0 && evidenceRoot && release;
+    if (closeTimer) clearTimeout(closeTimer);
+    drawerTrigger = trigger;
+    drawerEyebrow.textContent = label;
+    drawerTitle.textContent = rep?.name ?? (historical ? 'Historical closers' : 'Team Total');
+    drawerContent.innerHTML = `<div class="drawer-score"><div class="drawer-score-value">${count}</div>
+      <div><div class="drawer-score-label" id="drawerDescription">${label} ${unit}</div><p class="drawer-score-note">${rule}</p></div></div>
+      ${daily.length ? `<article class="step-card"><table class="close-source-table">
+        <caption>By call date (Pacific)</caption><thead><tr><th scope="col">Date</th><th scope="col">${label}</th></tr></thead>
+        <tbody>${daily.map(([day, totals]) => `<tr><th scope="row">${escapeHtml(day)}</th><td>${totals[metric]}</td></tr>`).join('')}</tbody>
+      </table></article>` : `<p>No ${label.toLowerCase()} ${unit} in this period.</p>`}
+      <div class="step-list">${canLoadRecords ? '<p role="status">Loading Close records…</p>' : count ? accessHelp : ''}</div>`;
+    const evidence = drawerContent.querySelector('.step-list');
+    drawer.hidden = false;
+    document.body.classList.add('drawer-open');
+    app.inert = true;
+    requestAnimationFrame(() => {
+      if (drawerTrigger !== trigger || !app.inert) return;
+      drawer.classList.add('is-open');
+      drawerClose.focus();
+    });
+    if (!canLoadRecords) return;
+
+    const keys = [release, D.period?.key ?? 'month', historical ? 'team' : owner];
+    try {
+      const response = await fetch(evidenceRoot + keys.map(encodeURIComponent).join('/'));
+      if (response.status === 403) {
+        evidence.innerHTML = accessHelp;
+        return;
+      }
+      if (!response.ok) throw new Error('First-call records unavailable');
+      const { first_calls: calls } = await response.json();
+      const rows = calls.filter(row => (!historical || row.rep_id == null) && (metric === 'booked' || row[metric]));
+      if (rows.length !== count) throw new Error('First-call records do not reconcile');
+      evidence.innerHTML = `<article class="step-card"><ul class="daily-metric-leads">${rows.map(row => `<li>
+        ${salesFollowupLead(row)}
+        <span class="step-lead-meta">${escapeHtml(previewStamp(row.starts_at))} · ${escapeHtml(row.rep)} · ${row.shown ? 'Shown' : 'No show'}</span>
+      </li>`).join('')}</ul></article>`;
+    } catch (error) {
+      evidence.textContent = 'Close records are temporarily unavailable.';
+    }
+  }
+
   function openLinkedSalesFollowup(report, query) {
     const metric = query.get('followup');
-    if (metric !== 'second_call' && metric !== 'slots') return;
+    const firstCall = Object.hasOwn(FIRST_CALL_RULES, metric);
+    if (!firstCall && metric !== 'second_call' && metric !== 'slots') return;
     const period = query.get('period');
     if (!report.sales_followup || (period && period !== report.period?.key)) return;
     const owner = query.get('followupRep');
-    const index = owner === 'team' ? 'team' : report.reps.findIndex(rep => rep.rep_owner_id === owner);
+    const index = owner === 'team' || (firstCall && owner === 'historical')
+      ? owner : report.reps.findIndex(rep => rep.rep_owner_id === owner);
     if (index === -1) return;
-    app.querySelector(`[data-sales-followup="${metric}"][data-sales-rep="${index}"]`)?.click();
+    const selector = firstCall ? `[data-first-call="${metric}"][data-first-call-scope="${index}"]`
+      : `[data-sales-followup="${metric}"][data-sales-rep="${index}"]`;
+    app.querySelector(selector)?.click();
   }
 
   function render(D) {
@@ -1768,21 +1863,20 @@ function totalShowCalls({shown, no_show, canceled}) {
     const na = '<span style="color:var(--text-faint)">N/A</span>';
     const b3Rows = mtgSorted.map((r,i) => `<tr>
       <td><span class="${rkC(i)}">${i+1}</span>${repLabel(r)}</td>
-      <td>${r.exclude_meetings ? na : r.booked}</td>
-      <td>${r.exclude_meetings ? na : r.shown}</td>
-      <td>${r.exclude_meetings ? na : (r.qualified ?? '—')}</td>
+      ${Object.keys(FIRST_CALL_RULES).map(metric =>
+        `<td>${r.exclude_meetings ? na : firstCallButton(D, D.reps.indexOf(r), metric)}</td>`).join('')}
       <td>${r.exclude_meetings || !(r.occurred_calls ?? r.booked) ? na : `<span class="${rc(r.show_rate,75,60)}">${r.show_rate}%</span>`}</td>
       <td>${r.exclude_meetings || !(r.occurred_calls ?? r.booked) ? na : (r.qualification_rate == null ? '—' : r.qualification_rate + '%')}</td>
     </tr>`).join('');
     const board3 = `
       <div class="board performance-board meeting-board fade d2">
-        <div class="board-head"><div class="board-title">Booked / Shown / Qualified</div><div class="board-sub">${shared || outcomeBased ? 'Booked = showed + no show' : 'Booked = First Sales Call Booked Date'} · qualified uses Close “Yes”</div></div>
+        <div class="board-head"><div class="board-title">Booked / Shown / Qualified</div><div class="board-sub">${shared || outcomeBased ? 'Booked = showed + no show' : 'Booked = First Sales Call Booked Date'} · qualified uses Close “Yes”${D.first_call_breakdown ? ' · Click a count for details' : ''}</div></div>
         <div class="board-table-scroll">
         <table>
           <colgroup><col style="width:32%"><col style="width:14%"><col style="width:13%"><col style="width:15%"><col style="width:13%"><col style="width:13%"></colgroup>
           <thead><tr><th>Rep</th><th title="Qualifying calls scheduled in elapsed period with Completed or No Show outcome">Booked</th><th>Shown</th><th title="Distinct leads from booked calls with Qualified (Opp) = Yes; current flag, no reset">Qual.</th><th title="Shows divided by Booked">Show %</th><th title="Qualified leads from booked calls divided by Booked">Qual %</th></tr></thead>
-          <tbody>${b3Rows}${hasHistorical ? `<tr class="historical-row"><td>Historical closers</td><td>${hist.booked}</td><td>${hist.shown}</td><td>${hist.qualified}</td><td>${pctText(hist.show_rate)}</td><td>${pctText(hist.qualification_rate)}</td></tr>` : ''}</tbody>
-          <tfoot><tr><td>Team Total</td><td>${D.total_booked}</td><td>${D.total_shown}</td><td>${D.total_qualified ?? 'N/A'}</td><td><span class="${rc(D.team_show_rate||0,75,60)}">${D.team_show_rate == null ? '—' : D.team_show_rate + '%'}</span></td><td>${D.team_qualification_rate == null ? '—' : D.team_qualification_rate + '%'}</td></tr></tfoot>
+          <tbody>${b3Rows}${hasHistorical ? `<tr class="historical-row"><td>Historical closers</td>${Object.keys(FIRST_CALL_RULES).map(metric => `<td>${firstCallButton(D, 'historical', metric)}</td>`).join('')}<td>${pctText(hist.show_rate)}</td><td>${pctText(hist.qualification_rate)}</td></tr>` : ''}</tbody>
+          <tfoot><tr><td>Team Total</td>${Object.keys(FIRST_CALL_RULES).map(metric => `<td>${firstCallButton(D, 'team', metric, 'N/A')}</td>`).join('')}<td><span class="${rc(D.team_show_rate||0,75,60)}">${D.team_show_rate == null ? '—' : D.team_show_rate + '%'}</span></td><td>${D.team_qualification_rate == null ? '—' : D.team_qualification_rate + '%'}</td></tr></tfoot>
         </table>
         </div>
       </div>`;
@@ -1876,6 +1970,9 @@ function totalShowCalls({shown, no_show, canceled}) {
   }
 
   function wireAdherenceButtons(D) {
+    document.querySelectorAll('[data-first-call]').forEach(button => {
+      button.addEventListener('click', () => openFirstCallDrawer(D, button));
+    });
     document.querySelectorAll('[data-qa-rep]').forEach(button => {
       button.addEventListener('click', () => openQaDrawer(D, button));
     });
