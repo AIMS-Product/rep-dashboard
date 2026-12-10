@@ -23,7 +23,7 @@ WON_STATUS_ID = "stat_WnFc0uhjcjV0cc3bVzdFVqDz7av6rbsOmOvHUsO6s03"
 LOST_STATUS_ID = "stat_aR2jBa8YnTNZmHAnPsnlQuinBdaXpSBCkZGP3UvoBlV"
 STEP_LABELS = {
     "loom_usage": ("Pre-call", "Pre-Call Loom"),
-    "precall_text": ("Pre-call", "Pre-call text"),
+    "precall_text": ("Pre-call", "Pre-call outreach"),
     "day_of_confirmation_text": ("Pre-call", "Day-of confirmation"),
     "follow_up_created": ("Post-call", "Task or follow-up meeting"),
     "recap_email": ("Post-call", "Recap email sent"),
@@ -230,11 +230,12 @@ def classify(lead: dict, rep: str, booked: str, lead_owner: str | None,
     result["loom_usage"] = {"result": ("Completed" if loom_evidence else "Missed") if eligible else "Neutral",
                             "support": loom_evidence, "basis": "Any active SMS, email, or note containing a Loom link by the first-call deadline counts regardless of sender."}
 
-    precall = [event("sms", msg, at) for msg in sms if (at := message_stamp(msg)) and at <= deadline
+    precall = [event(kind, msg, at) for kind, messages in (("sms", sms), ("email", emails))
+               for msg in messages if (at := message_stamp(msg)) and at <= deadline
                and str(msg.get("direction") or "").lower() in OUTBOUND and sent(msg) and body(msg)
                and rep and str(msg.get("user_id") or "") == rep]
     result["precall_text"] = {"result": ("Completed" if precall else "Missed") if eligible else "Neutral",
-                               "support": precall, "basis": "Pre-call deadline has passed; non-empty sent outbound SMS from the credited closer at or before deadline counts."}
+                               "support": precall, "basis": "A sent outbound SMS or email with a message body from the credited closer by the first-call deadline counts."}
 
     confirmation_eligible = bool(first and rep and eligible)
     confirmation = [event("sms", msg, at) for msg in sms if (at := message_stamp(msg))

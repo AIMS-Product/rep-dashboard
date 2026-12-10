@@ -10,8 +10,10 @@ from build_adherence_preview import (CloseClient, load_env_value, add_adherence_
                                       LATEST_BOOKED_DATE_FIELD)
 from scorecard_rules import CASH_FIELD, QUALIFIED_FIELD, SHOW_FIELD, post_call_exemption_reason, aggregate_post_call, cash_collected, post_call_result, owner_touch_result
 from rep_roster import INACTIVE_CLOSERS
-from scheduled_sms_evidence import collect_scheduling_receipts
+from rep_close_rate import THRESHOLDS
+from scheduled_sms_evidence import collect_scheduling_receipts, event_time
 from scorecard_details import attach_financial_details
+from dashboard_qa import summarize_team_qa
 
 PIPELINE_ID = 'pipe_78hyBUVS7IKikGEmstObu1'
 WON_STATUS_ID = 'stat_WnFc0uhjcjV0cc3bVzdFVqDz7av6rbsOmOvHUsO6s03'
@@ -35,10 +37,7 @@ def apply_preview_roster(dashboard, *, process_extract=None):
                               ('team_qualification_rate', 'total_qualified'),
                               ('team_close_rate', 'total_deals')]:
         dashboard[target] = round(dashboard[numerator] / denominator * 100, 1) if denominator else None
-    count = sum(rep.get('qa_score_count', 0) for rep in dashboard['reps'] if rep.get('qa_score') is not None)
-    dashboard['team_qa_score_count'] = count
-    dashboard['team_qa_score'] = sum(rep['qa_score'] * rep.get('qa_score_count', 0)
-        for rep in dashboard['reps'] if rep.get('qa_score') is not None) / count if count else None
+    summarize_team_qa(dashboard)
     dashboard = add_adherence_to_dashboard(
         dashboard, extract=process_extract, preview_only=True,
         month_override=dashboard['adherence_meta']['period']['month'],
@@ -62,6 +61,59 @@ def cohort_for_rep(rep):
     return list(result.values())
 
 
+def lead_exemption_metadata_at(client, lead_id, row, cutoff):
+    """Restore Close exemption fields to the report cutoff when the lead changed later."""
+    updated = event_time(row.get('date_updated'))
+    if not updated:
+        raise ValueError('Post-call lead metadata has no verified revision time')
+    if updated <= cutoff:
+        return row
+
+    fields = {'status_id', f'custom.{QUALIFIED_FIELD}', f'custom.{SHOW_FIELD}'}
+    params = {'lead_id': lead_id, 'object_type': 'lead', '_limit': 50,
+              'date_updated__gte': cutoff.isoformat()}
+    seen, newer = set(), []
+    for _ in range(10):
+        page = client.get('/event/', params)
+        events = page.get('data')
+        if not isinstance(events, list) or 'cursor_next' not in page:
+            raise ValueError('Post-call exemption history was incomplete')
+        for event in events:
+            if event.get('object_type') != 'lead' or event.get('object_id') != lead_id:
+                raise ValueError('Post-call exemption history escaped the requested lead')
+            stamp = event_time(event.get('date_updated'))
+            if not stamp:
+                raise ValueError('Post-call exemption event has no verified time')
+            if cutoff < stamp <= updated and event.get('action') == 'updated':
+                newer.append((stamp, event['id'], event))
+        cursor = page['cursor_next']
+        if not cursor:
+            break
+        if not isinstance(cursor, str) or cursor in seen or not events:
+            raise ValueError('Post-call exemption history pagination did not advance')
+        seen.add(cursor)
+        params['_cursor'] = cursor
+    else:
+        raise ValueError('Post-call exemption history exceeded the allowed source window')
+
+    restored = dict(row)
+    for _, _, event in sorted(newer, reverse=True):
+        changed = fields.intersection(event.get('changed_fields') or ())
+        if not changed:
+            continue
+        previous = event.get('previous_data')
+        if not isinstance(previous, dict):
+            raise ValueError('Post-call exemption update has no before-image')
+        for name in changed:
+            if name == 'status_id':
+                if not previous.get('status_id'):
+                    raise ValueError('Post-call exemption update lacks its previous lead status')
+                restored['status_label'] = previous.get('status_label')
+            restored[name] = (previous[name] if name in previous else
+                              (previous.get('custom') or {}).get(name.removeprefix('custom.')))
+    return restored
+
+
 def collect(client, dashboard, *, as_of=None, opportunities=None, shared_meetings=None):
     started = as_of or datetime.now(PACIFIC)
     by_rep = {rep['rep_owner_id']: cohort_for_rep(rep) for rep in dashboard['reps']}
@@ -69,10 +121,10 @@ def collect(client, dashboard, *, as_of=None, opportunities=None, shared_meeting
     lead_metadata = {}
     for lead_id in ids:
         row = client.get('/lead/' + lead_id + '/', {'_fields':
-            f'id,status_id,status_label,opportunities,custom.{QUALIFIED_FIELD},custom.{SHOW_FIELD}'})
+            f'id,date_updated,status_id,status_label,opportunities,custom.{QUALIFIED_FIELD},custom.{SHOW_FIELD}'})
         if row.get('id') != lead_id:
             raise ValueError('Lead metadata read escaped requested scope')
-        lead_metadata[lead_id] = row
+        lead_metadata[lead_id] = lead_exemption_metadata_at(client, lead_id, row, started)
     activity = {}
     fields = {
         'emails': 'id,lead_id,user_id,status,direction,date_sent,date_created,activity_at',
@@ -194,7 +246,7 @@ def enrich(dashboard, capture):
         'cash_basis': 'Cash Collected field on Sales Pipeline opportunities won this month, displayed owners only; not receipt-date reporting',
         'close_basis': 'Reuse existing rep dashboard close_rate and team_close_rate: closed / (shown + no-show), with its existing first-call eligibility and repeat-call rules',
         'targets': {'pre_call': 90, 'show_rate': 75, 'post_call_12h': 95,
-                    'hot_followup': 95, 'warm_followup': 90, 'close_rate': 18,
+                    'hot_followup': 95, 'warm_followup': 90, 'close_rate': THRESHOLDS['target'],
                     'cash_collected': 90000, 'qa': 80},
     }
     return attach_financial_details(dashboard, capture['opportunities'])
@@ -203,8 +255,8 @@ def enrich(dashboard, capture):
 def add_followup_snapshot(dashboard, capture):
     """Use verified current owners/statuses; never relabel failed reads compliant."""
     definitions = [('hot_followup_72h', 72, {'stat_kY1aMGKOui3jjlgniY2LQWMadXN78cr7vTHVMPDCliy'}),
-                   ('warm_followup_5d', 120, {'stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5',
-                                            'stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh'})]
+                   ('warm_followup_5d', 120, {'stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5'}),
+                   ('general_followup_5d', 120, {'stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh'})]
     as_of = parse_datetime(capture['meta']['started_at'])
     errors = [row for row in capture['results'] if row.get('error')]
     if errors:

@@ -2,19 +2,21 @@
 
 import argparse
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, datetime, time
 import json
 from pathlib import Path
 
-from avoma_scores import summarize_avoma_scores
 from build_adherence_preview import CloseClient, add_adherence_to_dashboard, load_env_value
 from collect_scorecard_preview import add_followup_snapshot, cohort_for_rep, collect, enrich
 from collect_shared_followup import collect_followup
-from dashboard_qa import apply_avoma_scores, capture_avoma_qa
+from dashboard_qa import apply_period_avoma_qa, capture_avoma_qa
+from followup_metrics import attach_followup_metrics, attach_untagged_meetings, prepare_followups, verify_followup_evidence
+from untagged_meetings import untagged_meetings
 from scorecard_rules import cash_collected
 from shared_close_meetings import SharedCloseMeetings
-from shared_periods import PACIFIC
+from shared_periods import PACIFIC, week_start
 from shared_sales_contract import derive_rep, make_rep_base, validate_pair
 
 MANAGER_ADHERENCE = frozenset({"Joe Dysert"})
@@ -30,7 +32,7 @@ def main():
     args = parser.parse_args()
 
     canonical = json.loads(args.canonical.read_text())
-    cutoff = datetime.fromisoformat(canonical['cutoff'])
+    cutoff = datetime.fromisoformat(canonical['cutoff']).astimezone(PACIFIC)
     base = json.loads(args.base.read_text()) if args.base else make_rep_base(canonical)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.reuse_enrichment:
@@ -40,7 +42,14 @@ def main():
     else:
         meetings = SharedCloseMeetings.read(args.meeting_catalog) if args.meeting_catalog else None
         key = load_env_value([], 'CLOSE_API_KEY')
-        rep, weeks = build_views(base, canonical, cutoff, meetings, key, args.output.parent)
+        rep, weeks, followup_details = build_views(base, canonical, cutoff, meetings, key, args.output.parent)
+        rep['weeks'] = weeks
+        if followup_details:
+            verify_followup_evidence(rep, followup_details)
+            details_path = args.output.with_name('rep-followup.private.json')
+            details_path.touch(mode=0o600, exist_ok=True)
+            details_path.write_text(json.dumps(followup_details, sort_keys=True))
+            details_path.chmod(0o600)
         checkpoint = args.output.with_name('weekly-reps.private.json')
         checkpoint.write_text(json.dumps(weeks))
         checkpoint.chmod(0o600)
@@ -55,53 +64,73 @@ def main():
 def build_views(base, canonical, cutoff, meetings, close_key, private_dir):
     weeks = canonical.get('weeks', {})
     sources = (canonical, *weeks.values())
-    process_rows = {row['meeting_id']: row for scope in sources for row in scope['scheduled_rows']}
+    def process_row(row):
+        if 'original_process_closer' not in row:
+            return row
+        return {**row, 'appointment_closer': row['original_process_closer'], 'owner': row['original_process_owner']}
+
+    process_rows = {row['meeting_id']: process_row(row) for scope in sources for row in scope['scheduled_rows']}
     opportunities = {row['id']: row for scope in sources for row in scope['opportunities']}
 
-    month = cutoff.strftime('%Y-%m')
-    extract_path = private_dir / 'precall-extract.private.json'
-    union = add_adherence_to_dashboard(
-        deepcopy(base), accepted_process_rows=list(process_rows.values()),
-        shared_meetings=meetings, month_override=month, as_of=cutoff, audit_extract_path=extract_path,
-        manager_adherence=MANAGER_ADHERENCE,
-    )
-    extract = json.loads(extract_path.read_text())
-    post = collect(CloseClient(close_key), union, as_of=cutoff,
-                   opportunities=list(opportunities.values()), shared_meetings=meetings)
-    post_path = private_dir / 'post-capture.private.json'
-    post_path.write_text(json.dumps(post))
-    post_path.chmod(0o600)
-    followup = collect_followup(close_key, union['reps'], cutoff)
-    followup_path = private_dir / 'followup-evidence.private.json'
-    followup_path.write_text(json.dumps(followup))
-    followup_path.chmod(0o600)
 
     month_start = cutoff.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     starts = [month_start, *(datetime.combine(date.fromisoformat(key), time.min, PACIFIC) for key in weeks)]
-    evaluations, emails = capture_avoma_qa(min(starts), cutoff, private_dir / 'avoma-evidence.private.json')
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        qa_future = executor.submit(capture_avoma_qa, min(starts), cutoff, private_dir / 'avoma-evidence.private.json')
+        month = cutoff.strftime('%Y-%m')
+        extract_path = private_dir / 'precall-extract.private.json'
+        union = add_adherence_to_dashboard(
+            deepcopy(base), accepted_process_rows=list(process_rows.values()),
+            shared_meetings=meetings, month_override=month, as_of=cutoff, audit_extract_path=extract_path,
+            manager_adherence=MANAGER_ADHERENCE, verified_rep_names=canonical['user_map'],
+        )
+        extract = json.loads(extract_path.read_text())
+        prepared_followups = prepare_followups(canonical, meetings, base)
+        untagged = untagged_meetings(meetings.rows, prepared_followups[1], cutoff) if prepared_followups else []
+        followup_details = {}
+        post = collect(CloseClient(close_key), union, as_of=cutoff,
+                       opportunities=list(opportunities.values()), shared_meetings=meetings)
+        post_path = private_dir / 'post-capture.private.json'
+        post_path.write_text(json.dumps(post))
+        post_path.chmod(0o600)
+        followup = collect_followup(close_key, union['reps'], cutoff)
+        followup_path = private_dir / 'followup-evidence.private.json'
+        followup_path.write_text(json.dumps(followup))
+        followup_path.chmod(0o600)
+        qa_capture = qa_future.result()
 
     def project(scope, start, end):
         dashboard = add_adherence_to_dashboard(
             deepcopy(base), extract=extract, month_override=month, as_of=cutoff,
-            accepted_process_rows=scope['scheduled_rows'],
-            manager_adherence=MANAGER_ADHERENCE,
+            accepted_process_rows=[process_row(row) for row in scope['scheduled_rows']],
+            manager_adherence=MANAGER_ADHERENCE, verified_rep_names=canonical['user_map'],
         )
         scoped_post = {**post,
                        'cohorts': {rep['rep_owner_id']: cohort_for_rep(rep) for rep in dashboard['reps']},
                        'opportunities': scope['opportunities']}
         dashboard = enrich(derive_rep(dashboard, scope), scoped_post)
         dashboard['scorecard_meta']['preview_only'] = False
-        qa, metadata = summarize_avoma_scores(evaluations, start, end, cutoff)
-        apply_avoma_scores(dashboard, qa, metadata, emails)
+        apply_period_avoma_qa(dashboard, qa_capture, start, end, cutoff)
         add_followup_snapshot(dashboard, followup)
         attach_cash_summary(dashboard, scope['opportunities'])
+        period = scope.get('period')
+        if period:
+            dashboard['period'] = period
+            dashboard['metric_definitions'].update(period_kind='week', period_start=period['start'])
+        period_key = period['key'] if period else 'month'
+        week = date.fromisoformat(period['start']) if period else week_start(cutoff.astimezone(PACIFIC).date())
+        details = attach_followup_metrics(dashboard, prepared_followups, start, end,
+                                          period_key=period_key, week=week, trailing_second_call=True)
+        if details is not None:
+            attach_untagged_meetings(dashboard, details, untagged, start, min(end, cutoff))
+            followup_details[period_key] = details
         return dashboard
 
     monthly = project(canonical, month_start, cutoff)
     weekly = {key: project(scope, datetime.combine(date.fromisoformat(key), time.min, PACIFIC),
                            datetime.fromisoformat(scope['period']['end_exclusive']))
               for key, scope in weeks.items()}
-    return monthly, weekly
+    return monthly, weekly, followup_details
 
 
 def attach_month_summary(rep, canonical, cutoff):

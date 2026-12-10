@@ -34,7 +34,7 @@ LOOM_PATTERN = re.compile(r"(^|[^a-z])loom\.com", re.IGNORECASE)
 
 STEP_META = {
     "loom_usage": {"phase": "pre_call", "label": "Pre-Call Loom"},
-    "precall_text": {"phase": "pre_call", "label": "Pre-call text"},
+    "precall_text": {"phase": "pre_call", "label": "Pre-call outreach"},
     "day_of_confirmation_text": {"phase": "pre_call", "label": "Day-of confirmation"},
     "follow_up_created": {"phase": "post_call", "label": "Task or follow-up meeting"},
     "recap_email": {"phase": "post_call", "label": "Recap email sent"},
@@ -261,7 +261,7 @@ def score_lead(
         and bool(LOOM_PATTERN.search(activity_body(activity)))
         for activity, timestamp in comms
     )
-    precall_text_done = any(
+    precall_outreach_done = any(
         (stamp := message_time(message)) is not None
         and stamp <= deadline
         and is_outbound(message)
@@ -269,12 +269,12 @@ def score_lead(
         and owner_id
         and str(message.get("user_id") or "") == owner_id
         and bool(activity_body(message))
-        for message in sms
+        for message in (*sms, *emails)
     )
     result["loom_usage"] = {"eligible": pre_eligible, "done": pre_eligible and loom_done}
     result["precall_text"] = {
         "eligible": pre_eligible,
-        "done": pre_eligible and precall_text_done,
+        "done": pre_eligible and precall_outreach_done,
     }
     confirmation_eligible = bool(first_meeting and owner_id and pre_eligible)
     confirmation_done = any(

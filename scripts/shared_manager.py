@@ -1,10 +1,10 @@
 """Project the manager presentation from the same accepted rep/MTD records."""
 from copy import deepcopy
 from collections import Counter
-from datetime import date, datetime
 from scorecard_rules import post_call_average
 from shared_sales_contract import rate, validate_pair
-from shared_periods import PACIFIC
+
+SHARED_SCORECARD_FIELDS = ('adherence', 'post_call_12h', 'qa_score', 'qa_score_count')
 
 
 def call_detail(row):
@@ -17,7 +17,11 @@ def derive_manager(base, rep, canonical, source_map):
     result=deepcopy({key: value for key, value in base.items() if key not in {'weeks', 'period', 'publication'}});old={row['name']:row for row in base['reps']};rows=[]
     accepted={row['meeting_id'] for row in canonical['occurred_rows']}
     for source in rep['reps']:
-        row={**deepcopy(old.get(source['name'],{})),**deepcopy(source)}
+        # An unscored closer can lack a field in this period. The earlier
+        # manager snapshot only supplies operating data in that case.
+        previous = old.get(source['name'], {})
+        row = deepcopy({key: value for key, value in previous.items() if key not in SHARED_SCORECARD_FIELDS})
+        row.update(deepcopy(source))
         row.setdefault('lane',1)
         calls=[r for r in canonical['occurred_rows'] if r['owner']==row['name']]
         unresolved=[r for r in canonical.get('scheduled_rows',[]) if r['owner']==row['name'] and r['meeting_id'] not in accepted]
@@ -39,11 +43,7 @@ def derive_manager(base, rep, canonical, source_map):
                   adherence_meta=deepcopy(rep.get('adherence_meta',{})))
     period = canonical.get('period')
     if period:
-        start = date.fromisoformat(period['start'])
-        end = date.fromisoformat(period['end'])
-        cutoff = datetime.fromisoformat(canonical['cutoff']).astimezone(PACIFIC)
-        result.update(period=period, day_of_week=7 if period['complete'] else cutoff.weekday() + 1,
-                      week_label=f'{start:%b %d, %Y} – {end:%b %d, %Y}')
+        result.update(period=period, day_of_week=period['day'], week_label=period['label'])
         result['metric_definitions'].update(
             period_kind='week', period_start=period['start'],
             closed_won='Weekly opportunities by won date; historical wins retained',
@@ -94,7 +94,7 @@ def validate_manager(manager,rep,canonical):
     by_name={r['name']:r for r in rep['reps']}
     for row in manager['reps']:
         original=by_name[row['name']]
-        for key in ['adherence','post_call_12h','qa_score','qa_score_count']:
+        for key in SHARED_SCORECARD_FIELDS:
             if row.get(key)!=original.get(key):raise ValueError('Manager scorecard mismatch: '+key)
         for key,count in [('booked',row['booked']),('shown',row['shown']),('no_shows',row['no_shows']),('qualified',row['qualified']),('deals',row['deals']),('no_outcome',row['unresolved_calls'])]:
             if len(row['metric_details'][key])!=count:raise ValueError('Manager drill-down mismatch: '+key)

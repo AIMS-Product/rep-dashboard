@@ -20,7 +20,7 @@ from build_yesterday_preview import ROOT, build, load_env_value
 PACIFIC = ZoneInfo("America/Los_Angeles")
 STEP_LABELS = {
     "loom_usage": "Pre-Call Loom",
-    "precall_text": "Pre-call text",
+    "precall_text": "Pre-call outreach",
     "day_of_confirmation_text": "Day-of confirmation",
     "follow_up_created": "Task or follow-up meeting",
     "recap_email": "Recap email sent",

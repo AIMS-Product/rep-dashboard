@@ -78,7 +78,9 @@ def serialize_preview(dashboard: dict) -> dict:
         adherence = dict(rep.get("adherence") or {})
         adherence["lead_cohorts"] = {
             key: {
-                bucket: [{field: lead.get(field) for field in ("name", "url", "booked_date", "scored_call_at", "status_label")}
+                bucket: [{field: lead.get(field) for field in (
+                    "name", "url", "booked_date", "scored_call_at", "status_label", "reassigned",
+                )}
                          for lead in leads]
                 for bucket, leads in cohorts.items()
             }

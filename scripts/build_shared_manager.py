@@ -1,5 +1,6 @@
 """Collect manager-only operating data without repeating call, win or QA calculation."""
 import argparse,importlib.util,json,sys
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from shared_manager import derive_manager,validate_manager
@@ -24,10 +25,13 @@ def main():
             except Exception as e:raise UnverifiedRead('Manager operating evidence read failed') from e
             reads.append({'endpoint':endpoint,'params':params,'response':response});return response
         native.api_get=strict_get
-        current={r['name'] for r in rep['reps']};native.REP_QUOTAS={k:v for k,v in native.REP_QUOTAS.items() if k in current}
-        task,overdue,incomplete=native.fetch_task_adherence(canonical['user_map'],canonical['cutoff'][:10])
-        pipeline=native.fetch_open_leads_per_rep(canonical['user_map'])
-        base['reps']=[r for r in base['reps'] if r['name'] in current]
+        closer_accounts = {r['name']: r['rep_owner_id'] for r in rep['reps'] if not r['is_manager']}
+        task,overdue,incomplete=native.fetch_task_adherence(
+            canonical['user_map'], canonical['cutoff'][:10], reporting_closers=closer_accounts)
+        pipeline=native.fetch_open_leads_per_rep(canonical['user_map'], reporting_closers=closer_accounts)
+        previous = {r['name']:r for r in base['reps']}
+        # Manager opportunity enrichment mutates nested adherence leads.
+        base['reps'] = [deepcopy({**previous.get(row['name'], {}), **row}) for row in rep['reps']]
         for r in base['reps']:
             if not r.get('is_manager'):
                 if r['name'] not in task or r['name'] not in pipeline:raise ValueError('Incomplete manager operating evidence')
@@ -42,7 +46,6 @@ def main():
         base['auxiliary_snapshot']=datetime.now().astimezone().isoformat()
         evidence=args.output/'manager-operating.private.json';evidence.write_text(json.dumps({'as_of':base['auxiliary_snapshot'],'reads':reads}));evidence.chmod(0o600)
     # Preserve the existing manager goal configuration independently of cached payloads.
-    from copy import deepcopy
     base['targets']=deepcopy(native.WEEKLY_TARGETS)
     base['lane_2_targets']=deepcopy(native.LANE_2_TARGETS)
     result=derive_manager(base,rep,canonical,native.FUNNEL_SOURCE);validate_manager(result,rep,canonical)

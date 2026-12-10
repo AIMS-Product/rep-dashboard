@@ -5,23 +5,34 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
-WEEK = timedelta(days=7)
+# Rep and Manager use the same calendar as the MTDv2 archive tool.
+from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mtd/v2"))
+from sales_reporting_calendar import week_end, week_start
 
 def week_starts(cutoff: datetime) -> tuple[date, date]:
     today = cutoff.astimezone(PACIFIC).date()
-    monday = today - timedelta(days=today.weekday())
-    return monday, monday - WEEK
+    current = week_start(today)
+    return current, week_start(current - timedelta(days=1))
 
 
 def week_metadata(start: date, cutoff: datetime) -> dict:
-    end = start + WEEK
+    end = week_end(start)
+    last = end - timedelta(days=1)
+    cutoff = cutoff.astimezone(PACIFIC)
     scheduled_end = datetime.combine(end, time.min, PACIFIC)
     return {
         "key": start.isoformat(),
         "kind": "week",
         "start": start.isoformat(),
-        "end": (end - timedelta(days=1)).isoformat(),
+        "end": last.isoformat(),
+        "label": f"{start:%b} {start.day} – {last:%b} {last.day}, {last.year}",
+        "days": (end - start).days,
+        "day": min((end - start).days, max(1, (cutoff.date() - start).days + 1)),
+        "weekdays": [(start + timedelta(days=offset)).strftime("%a")
+                     for offset in range((end - start).days)],
         "end_exclusive": min(cutoff, scheduled_end).isoformat(),
         "complete": cutoff >= scheduled_end,
     }
@@ -49,6 +60,7 @@ def weekly_canonical(period, scheduled, occurred, opportunities, *, user_map, ro
         counts["showed"] += int(row["occurred_kind"] == "show")
         counts["no_shows"] += int(row["occurred_kind"] == "no_show")
         counts["qualified"] += row["qualified_contribution"]
+        counts["qualified_shown"] += int(row["qualified_show"])
     for row in wins:
         counts = owners[user_map.get(row["user_id"], "Other / Non-Closer")]
         counts["closed_won"] += 1

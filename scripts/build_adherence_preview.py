@@ -167,7 +167,7 @@ def chunks(values: list[str], size: int = 25):
 def fetch_users(client: CloseClient) -> dict[str, str]:
     users = {}
     for user in client.paginate("/user/", {"_fields": "id,first_name,last_name"}):
-        full_name = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip()
+        full_name = ' '.join(filter(None, (user.get('first_name'), user.get('last_name')))).strip()
         users[user["id"]] = full_name
     return users
 
@@ -407,6 +407,7 @@ def add_adherence_to_dashboard(
     as_of: datetime | None = None,
     audit_extract_path: Path | None = None,
     accepted_process_rows: list[dict[str, Any]] | None = None,
+    verified_rep_names: dict[str, str] | None = None,
     shared_meetings: SharedCloseMeetings | None = None,
     manager_adherence: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
@@ -458,14 +459,30 @@ def add_adherence_to_dashboard(
             raise ValueError('Process extract is missing accepted MTD lead evidence')
         raw_cohort = [dict(source_leads[row['lead_id']], _accepted_process_call=row)
                       for row in accepted_process_rows]
-    ids_by_name = {name: user_id for user_id, name in users_by_id.items()}
+    raw_users_by_id = users_by_id
+    ids_by_name = {name: user_id for user_id, name in raw_users_by_id.items()}
+    if accepted_process_rows is not None:
+        users_by_id = raw_users_by_id.copy()
+        for row in dashboard.get('reps') or []:
+            pinned_id = row.get('rep_owner_id')
+            if not pinned_id:
+                continue
+            close_name = raw_users_by_id.get(pinned_id)
+            name = row['name']
+            verified_name = (verified_rep_names or {}).get(pinned_id)
+            if close_name != name and (close_name != '' or verified_name != name):
+                raise ValueError('Pinned Rep identity disagrees with the Close user roster')
+            users_by_id[pinned_id] = name
+            ids_by_name[name] = pinned_id
     dashboard_reps = {
         row["name"]: row
         for row in dashboard.get("reps") or []
         if not row.get("exclude_meetings")
         and (not row.get("is_manager") or row["name"] in manager_adherence)
     }
-    visible_rep_ids = {user_id for user_id, name in users_by_id.items() if name in dashboard_reps}
+    visible_rep_ids = ({ids_by_name[name] for name in dashboard_reps if name in ids_by_name}
+                       if accepted_process_rows is not None else
+                       {user_id for user_id, name in users_by_id.items() if name in dashboard_reps})
     historical_rep_ids = visible_rep_ids | {
         user_id for user_id, name in users_by_id.items() if name in INACTIVE_CLOSERS
     }
@@ -573,7 +590,7 @@ def add_adherence_to_dashboard(
             # including when another closer appears only as a calendar attendee.
             if not isinstance(accepted_call.get('owner'), str):
                 raise ValueError('Accepted process call is missing its authoritative call-taker')
-            rep_id = ids_by_name.get(accepted_call['owner'])
+            rep_id = accepted_call.get('appointment_closer') or ids_by_name.get(accepted_call['owner'])
             reason = 'shared_mtd_call_taker'
         else:
             rep_id, reason = scoring_rep_for_meeting(
@@ -620,7 +637,7 @@ def add_adherence_to_dashboard(
     if audit_extract_path is not None:
         extract_leads = (list(source_leads.values()) if accepted_process_rows is not None else raw_cohort)
         payload={"meta":{"month":f"{year}-{month_number:02d}","complete":True,"started_at":collection_started_at.isoformat(),"ended_at":datetime.now(PACIFIC).isoformat(),"as_of":now.isoformat(),"api_requests":client.request_count if client else 0},
-                 "users":users_by_id,"leads":extract_leads,"activities":activity,"tasks":tasks_by_lead}
+                 "users":raw_users_by_id,"leads":extract_leads,"activities":activity,"tasks":tasks_by_lead}
         audit_extract_path.write_text(json.dumps(payload));audit_extract_path.chmod(0o600)
     for lead in included:
         lead_id = lead["id"]

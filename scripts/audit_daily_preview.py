@@ -407,7 +407,7 @@ def run(extract_path: Path, preview_path: Path, out_dir: Path) -> dict:
     lines.extend([
         "## Process adherence by rep",
         "",
-        "| Rep | Pre avg | Loom | Pre-call text | Day confirmation | Post avg | Task or follow-up meeting | Recap email sent |",
+        "| Rep | Pre avg | Loom | Pre-call outreach | Day confirmation | Post avg | Task or follow-up meeting | Recap email sent |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     for rep_name, summary in rep_adherence_summary.items():

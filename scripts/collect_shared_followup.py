@@ -1,6 +1,7 @@
 """Reuse the audited current-owner/status follow-up capture for live shared builds."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from time import sleep
 import requests
 from build_adherence_preview import CloseClient
 
@@ -24,8 +25,15 @@ def collect_followup(api_key, reps, cutoff):
     while True:
         body={'query':query,'_fields':{'lead':LEAD_FIELDS},'_limit':100}
         if cursor:body['cursor']=cursor
-        response=session.post('https://api.close.com/api/v1/data/search/',json=body,timeout=45)
-        if response.status_code!=200:raise RuntimeError(f'Follow-up census returned HTTP {response.status_code}')
+        for attempt in range(6):
+            response = session.post('https://api.close.com/api/v1/data/search/', json=body, timeout=45)
+            if response.status_code == 200:
+                break
+            if response.status_code not in {429, 502, 503, 504} or attempt == 5:
+                raise RuntimeError(f'Follow-up census returned HTTP {response.status_code}')
+            retry_after = response.headers.get('Retry-After', '')
+            wait = float(retry_after) if retry_after.replace('.', '', 1).isdigit() else 2 ** (attempt + 1)
+            sleep(min(60, max(1, wait)))
         page=response.json()
         if not isinstance(page.get('data'),list):raise ValueError('Invalid follow-up census')
         initial.extend(page['data']);cursor=page.get('cursor')
