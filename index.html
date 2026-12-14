@@ -902,7 +902,7 @@ function previewCloseTone(group) {
 function renderCloseRatePreview(report) {
   if (!report.pip_close_rate) return '';
   if (report.pip_close_rate.status !== 'verified_scope') {
-    return '<section class="board pip-board"><div class="board-head"><h2 class="board-title">Close rate by unique lead</h2><p class="board-sub">Unavailable while booking evidence is being reconciled.</p></div></section>';
+    return '<section class="board pip-board"><div class="board-head"><h2 class="board-title">Total Close Rate</h2><p class="board-sub">Unavailable while booking evidence is being reconciled.</p></div></section>';
   }
   const {thresholds, trailing, selected} = report.pip_close_rate;
   const windowLabel = report.period ? 'Selected week' : 'Month to date';
@@ -936,7 +936,7 @@ function renderCloseRatePreview(report) {
   if (historical.wins || historical.booked || selected.groups.historical.wins || selected.groups.historical.booked) reps.push(row('Historical closers', historical, selected.groups.historical));
   return `<section class="board pip-board" id="pip-close-rate" aria-labelledby="pip-heading">
     <div class="board-head pip-head">
-      <div><h2 class="board-title" id="pip-heading">Close rate by unique lead</h2>
+      <div><h2 class="board-title" id="pip-heading">Total Close Rate</h2>
         <p class="board-sub">${windowLabel} from ${dateLabel(selected.start)} · Trailing 14 days from ${dateLabel(trailing.start)} · Cutoff ${previewStamp(trailing.cutoff)} (exclusive)</p></div>
       <div class="pip-legend" aria-label="Close-rate reference lines">${legend}</div>
     </div>
@@ -949,31 +949,21 @@ function renderCloseRatePreview(report) {
 }
 
 function selectedCloseRate(report, rep) {
-  const counts = selectedConversionCounts(report, rep);
-  if (counts) {
-    const calls = totalShowCalls(counts);
-    return calls ? Number((100 * counts.wins / calls).toFixed(2)) : null;
-  }
   if (report.pip_close_rate?.status === 'verified_scope') return previewCloseGroup(report, rep).rate;
-  if (report.pip_close_rate) return null;
+  if (report.pip_close_rate || report.scorecard_conversion) return null;
   return rep ? rep.close_rate : report.team_close_rate;
 }
 
 function selectedCloseTone(report, rep, board = 'scorecard') {
-  if (!selectedConversionCounts(report, rep) && report.pip_close_rate?.status === 'verified_scope') return previewCloseTone(previewCloseGroup(report, rep));
+  if (report.pip_close_rate?.status === 'verified_scope') return previewCloseTone(previewCloseGroup(report, rep));
   const rate = selectedCloseRate(report, rep);
   if (rate == null) return '';
   return board === 'deals' ? rc(rate, closeRateTarget(report), 10) : scoreTone(rate, closeRateTarget(report));
 }
 
 function selectedCloseCount(report, rep) {
-  const counts = selectedConversionCounts(report, rep);
-  if (counts) {
-    const calls = totalShowCalls(counts);
-    return `${counts.wins} ${counts.wins === 1 ? 'win' : 'wins'} / ${calls} first ${calls === 1 ? 'call' : 'calls'}`;
-  }
   if (report.pip_close_rate?.status === 'verified_scope') return previewCloseCount(previewCloseGroup(report, rep));
-  if (report.pip_close_rate) return 'Booking evidence unavailable';
+  if (report.pip_close_rate || report.scorecard_conversion) return 'Booking evidence unavailable';
   return `${rep ? rep.deals : report.total_deals} closed / ${closeDenominator(report, rep)} ${closeDenominatorLabel(report)}`;
 }
 
@@ -1303,16 +1293,14 @@ function totalShowCalls({shown, no_show, canceled}) {
   }
 
   function closeRateBySource(D, rep) {
-    const counts = selectedConversionCounts(D, rep);
-    if (counts) return counts.close_rate_by_source;
-    return D.pip_close_rate?.selected ? previewCloseGroup(D, rep)?.by_source : undefined;
+    return D.pip_close_rate?.status === 'verified_scope' ? previewCloseGroup(D, rep)?.by_source : undefined;
   }
 
-  function closeSourceTable(rows, includesCancellations) {
+  function closeSourceTable(rows) {
     if (!rows?.length) return '';
     return `<article class="step-card"><table class="close-source-table">
-      <caption>Close rate by lead source</caption>
-      <thead><tr><th scope="col">Lead source</th><th scope="col">${includesCancellations ? 'First calls' : 'Booked leads'}</th>
+      <caption>Total Close Rate by lead source</caption>
+      <thead><tr><th scope="col">Lead source</th><th scope="col">Unique booked leads</th>
         <th scope="col">Wins</th><th scope="col">Close rate</th></tr></thead>
       <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.source)}</th>
         <td>${row.booked}</td><td>${row.wins}</td><td>${row.rate == null ? 'Unavailable' : pctText(row.rate)}</td></tr>`).join('')}</tbody>
@@ -1339,7 +1327,7 @@ function totalShowCalls({shown, no_show, canceled}) {
       ? list(leads.filter(row => row.cash_amount != null), 'Cash field recorded') + list(leads.filter(row => row.cash_amount == null), 'Cash field missing')
       : list(leads, D.closed_grain === 'opportunity' ? 'Closed opportunities' : 'Closed leads')}</article>` : '';
     drawerContent.innerHTML = `<div class="drawer-score"><div class="drawer-score-value">${amount}</div><div><div class="drawer-score-label" id="drawerDescription">${cash ? `${metric.recorded}/${metric.opportunities} cash fields filled · ${metric.missing} missing` : selectedCloseCount(D, rep)}</div><p class="drawer-score-note">${cash ? 'Won opportunities in this month’s cash reporting group.' : `Won opportunities by date won ÷ ${closeDenominatorLabel(D)}.`}</p></div></div>
-      ${cash ? '' : closeSourceTable(closeRateBySource(D, rep), !!selectedConversionCounts(D, rep))}${leadList}
+      ${cash ? '' : closeSourceTable(closeRateBySource(D, rep))}${leadList}
       <p class="drawer-rule-note">${cash ? 'Uses the Close Cash Collected field, grouped by opportunity date won. Missing values are not treated as zero. Each row is one opportunity; a lead can have multiple opportunities.' : (D.closed_grain === 'opportunity' ? 'Each won opportunity counts once under the shared MTD rules. ' : 'Each closed lead counts once. ') + 'Wins and first calls retain separate date cohorts. Team closed totals include historical earned deals.'}${leads?.length ? ' Click a lead name to open Close.' : ''}</p>`;
     drawer.hidden = false;
     document.body.classList.add('drawer-open');
@@ -1362,10 +1350,13 @@ function totalShowCalls({shown, no_show, canceled}) {
   }
 
   function conversionCell(metric, numerator, denominator, target) {
-    const value = denominator ? (numerator * 100 / denominator).toFixed(1) : null;
+    const isClose = metric === 'totalClose' || metric === 'qualifiedClose';
+    const value = !denominator ? null : isClose
+      ? (Math.floor((2000 * numerator + denominator) / (2 * denominator)) / 10).toFixed(1)
+      : (numerator * 100 / denominator).toFixed(1);
     const start = metric === 'totalShow' || metric === 'totalClose' ? ' conversion-start' : '';
     const tone = target && value != null ? scoreTone(Number(value), target) : '';
-    const detail = denominator || (metric === 'qualifiedClose' && numerator) ? `<small>${numerator} / ${denominator}</small>` : '';
+    const detail = denominator || ((metric === 'totalClose' || metric === 'qualifiedClose') && numerator) ? `<small>${numerator} / ${denominator}</small>` : '';
     return `<td class="conversion-cell${start}" data-conversion="${metric}"><span class="${tone}">${pctText(value)}</span>${detail}</td>`;
   }
 
@@ -1377,8 +1368,9 @@ function totalShowCalls({shown, no_show, canceled}) {
 
   const CLOSE_RATE_GOALS = {total: 15, qualified: 25};
 
-  function closeRateCells({wins, shown, qualified_wins, qualified}) {
-    return conversionCell('totalClose', wins, shown, CLOSE_RATE_GOALS.total)
+  function closeRateCells(view, rep, {qualified_wins, qualified}) {
+    const group = view.pip_close_rate?.status === 'verified_scope' ? previewCloseGroup(view,rep) : null;
+    return conversionCell('totalClose', group?.wins ?? 0, group?.booked ?? 0, CLOSE_RATE_GOALS.total)
       + conversionCell('qualifiedClose', qualified_wins, qualified, CLOSE_RATE_GOALS.qualified);
   }
 
@@ -1390,7 +1382,7 @@ function totalShowCalls({shown, no_show, canceled}) {
     if (!(h.booked || h.deals || sources?.length || historicalConversion?.canceled)) return '';
     const value = pctText(selectedCloseRate(D, h));
     const close = sources?.length ? financialButton('close', 'historical', value, selectedCloseTone(D, h)) : value;
-    return `<tr class="historical-row"><td>Historical closers</td><td>—</td>${historicalConversion ? showRateCells(historicalConversion, D.scorecard_meta.targets.show_rate) : `<td>${pctText(h.show_rate)}<small>${h.shown}/${h.booked} calls</small></td>`}<td>—</td><td>—</td><td>—</td>${D.general_followup_5d ? '<td>—</td>' : ''}${historicalConversion ? closeRateCells(historicalConversion) : `<td>${close}<small>${selectedCloseCount(D, h)}</small></td>`}<td>—</td><td>—</td>${D.sales_followup ? '<td>—</td><td>—</td>' : ''}</tr>`;
+    return `<tr class="historical-row"><td>Historical closers</td><td>—</td>${historicalConversion ? showRateCells(historicalConversion, D.scorecard_meta.targets.show_rate) : `<td>${pctText(h.show_rate)}<small>${h.shown}/${h.booked} calls</small></td>`}<td>—</td><td>—</td><td>—</td>${D.general_followup_5d ? '<td>—</td>' : ''}${historicalConversion ? closeRateCells(D,h,historicalConversion) : `<td>${close}<small>${selectedCloseCount(D, h)}</small></td>`}<td>—</td><td>—</td>${D.sales_followup ? '<td>—</td><td>—</td>' : ''}</tr>`;
   }
 
   function renderScorecardBoard(D) {
@@ -1417,16 +1409,16 @@ function totalShowCalls({shown, no_show, canceled}) {
         ${counts ? showRateCells(counts, targets.show_rate) : `<td>${rate(rep.booked ? rep.show_rate : null,targets.show_rate)}<small>${rep.shown} / ${rep.booked} calls</small></td>`}
         <td>${adherenceButton(rep,'post_call',index)}</td>
         ${followupCell(rep,'hot_followup_72h')}${followupCell(rep,'warm_followup_5d')}${D.general_followup_5d ? followupCell(rep,'general_followup_5d') : ''}
-        ${counts ? closeRateCells(counts) : `<td>${financialButton('close',index,pctText(selectedCloseRate(D, rep)),selectedCloseTone(D, rep))}<small>${selectedCloseCount(D, rep)}</small></td>`}
+        ${counts ? closeRateCells(D,rep,counts) : `<td>${financialButton('close',index,pctText(selectedCloseRate(D, rep)),selectedCloseTone(D, rep))}<small>${selectedCloseCount(D, rep)}</small></td>`}
         ${cashCell(rep.cash_collected,index)}${qaScoreCell(D,index)}${salesFollowupCells(D, rep.sales_followup, index)}</tr>`;
     }).join('');
     const post = D.team_post_call_12h;
     const pre = teamPreCallPct(D);
     return `<section class="board scorecard-board${conversion ? ' has-conversion' : ''}${D.sales_followup ? ' has-sales-followup' : ''}" id="rep-scorecard"><div class="board-head"><div class="board-title">Rep Scorecard</div><div class="board-sub">${D.period ? "Weekly results" : "Monthly results"} + current follow-up coverage · click a metric for details</div></div>
-      <div class="board-table-scroll"><table><thead><tr><th>Rep</th><th>Show-up process<small>Target 90%</small></th>${conversion ? `<th scope="col" class="conversion-start">Total show rate<small>Includes cancellations</small></th><th scope="col">Show rate<small>Excludes cancellations · Target ${targets.show_rate}%</small></th>` : '<th>Show rate<small>Target 75%</small></th>'}<th>Post-call adherence<small>Target 95%</small></th><th>Hot ≤72h<small>Target 95%</small></th><th>${followupName(D, 'warm_followup_5d')} ≤5d<small>Target 90%</small></th>${D.general_followup_5d ? '<th>General ≤5d<small>Target 90%</small></th>' : ''}${conversion ? `<th scope="col" class="conversion-start">Shown-call close rate<small>Wins / shown · Target ${CLOSE_RATE_GOALS.total}%</small></th><th scope="col">Qualified close rate<small>${qualifiedByLead ? 'Qualified wins' : 'Matched wins'} / qualified shown · Target ${CLOSE_RATE_GOALS.qualified}%</small></th>` : `<th>${qualifiedClose(D) ? "Qualified close rate" : "Close rate"}<small>Target ${closeTarget}%</small></th>`}<th>Cash collected<small>Scorecard target $90k</small></th><th>QA / 5<small>${D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome' ? 'Qualified calls · ' : ''}Target 4 / 5 · 80%</small></th>${D.sales_followup ? `<th>Second-call rate<small>${D.sales_followup.version >= 3 ? 'Booked' : 'Held'} within 14 days · Target 50%${D.sales_followup.second_start ? ` · First calls ${escapeHtml(D.sales_followup.second_start)} to ${escapeHtml(D.sales_followup.second_end)} PT` : ''}</small></th><th>Follow-up slots used<small>10 per rep per week</small></th>` : ''}</tr></thead>
-      <tbody>${rows}${historicalScorecardRow(D)}</tbody><tfoot><tr><td>Team Total</td><td>${rate(pre,90)}</td>${conversion ? showRateCells(conversion.team, targets.show_rate) : `<td>${rate(D.team_show_rate,75)}</td>`}<td>${rate(post.pct,95)}</td>${followupCell('team','hot_followup_72h')}${followupCell('team','warm_followup_5d')}${D.general_followup_5d ? followupCell('team','general_followup_5d') : ''}${conversion ? closeRateCells(conversion.team) : `<td>${financialButton('close','team',pctText(selectedCloseRate(D)),selectedCloseTone(D))}<small>${selectedCloseCount(D)}</small></td>`}${cashCell(D.team_cash_collected,'team')}${qaScoreCell(D,'team')}${salesFollowupCells(D, D.sales_followup?.team, "team")}</tr></tfoot></table></div>
+      <div class="board-table-scroll"><table><thead><tr><th>Rep</th><th>Show-up process<small>Target 90%</small></th>${conversion ? `<th scope="col" class="conversion-start">Total show rate<small>Includes cancellations</small></th><th scope="col">Show rate<small>Excludes cancellations · Target ${targets.show_rate}%</small></th>` : '<th>Show rate<small>Target 75%</small></th>'}<th>Post-call adherence<small>Target 95%</small></th><th>Hot ≤72h<small>Target 95%</small></th><th>${followupName(D, 'warm_followup_5d')} ≤5d<small>Target 90%</small></th>${D.general_followup_5d ? '<th>General ≤5d<small>Target 90%</small></th>' : ''}${conversion ? `<th scope="col" class="conversion-start">Total Close Rate<small>Wins / unique booked leads · Target ${CLOSE_RATE_GOALS.total}%</small></th><th scope="col">Qualified Close Rate<small>${qualifiedByLead ? 'Qualified wins' : 'Matched wins'} / qualified shown · Target ${CLOSE_RATE_GOALS.qualified}%</small></th>` : `<th>${qualifiedClose(D) ? "Qualified close rate" : "Close rate"}<small>Target ${closeTarget}%</small></th>`}<th>Cash collected<small>Scorecard target $90k</small></th><th>QA / 5<small>${D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome' ? 'Qualified calls · ' : ''}Target 4 / 5 · 80%</small></th>${D.sales_followup ? `<th>Second-call rate<small>${D.sales_followup.version >= 3 ? 'Booked' : 'Held'} within 14 days · Target 50%${D.sales_followup.second_start ? ` · First calls ${escapeHtml(D.sales_followup.second_start)} to ${escapeHtml(D.sales_followup.second_end)} PT` : ''}</small></th><th>Follow-up slots used<small>10 per rep per week</small></th>` : ''}</tr></thead>
+      <tbody>${rows}${historicalScorecardRow(D)}</tbody><tfoot><tr><td>Team Total</td><td>${rate(pre,90)}</td>${conversion ? showRateCells(conversion.team, targets.show_rate) : `<td>${rate(D.team_show_rate,75)}</td>`}<td>${rate(post.pct,95)}</td>${followupCell('team','hot_followup_72h')}${followupCell('team','warm_followup_5d')}${D.general_followup_5d ? followupCell('team','general_followup_5d') : ''}${conversion ? closeRateCells(D,null,conversion.team) : `<td>${financialButton('close','team',pctText(selectedCloseRate(D)),selectedCloseTone(D))}<small>${selectedCloseCount(D)}</small></td>`}${cashCell(D.team_cash_collected,'team')}${qaScoreCell(D,'team')}${salesFollowupCells(D, D.sales_followup?.team, "team")}</tr></tfoot></table></div>
       ${D.sales_followup ? `<p class="scorecard-note">Second-call rate counts qualified shown first calls only. Closed-won leads are excluded, as are unbooked leads marked closed, lost or disqualified. Follow-up slots · ${escapeHtml(D.sales_followup.slot_start ?? D.sales_followup.slot_week)} to ${escapeHtml(D.sales_followup.slot_end ?? D.sales_followup.slot_week_end)} Pacific. Appointment dates follow the selected reporting window. Team totals include calls without a listed active closer.</p>` : ''}
-      <div class="scorecard-note"><strong>Post-call adherence</strong> ${D.scorecard_meta.post_call_scoring === 'category_average' ? 'averages the recap email/SMS and next-step completion rates.' : 'counts calls with a recap email/SMS and a completed next step.'} Next step means a task, follow-up meeting or scheduled SMS. Both checks use the 12-hour window, and actions during the call count. Pending calls are excluded until their full window expires. Lost, Disqualified, Qualified = No and no-show calls are excluded; other existing exemptions are retained.<br>Follow-up: current lead owner’s last outbound call attempt or sent SMS/email; assignment dates do not reset the clock. Percentages describe current-book coverage, with all booking dates included.<br>Cash: the Close Cash Collected field on the selected period’s won opportunities; missing values stay blank. This is grouped by date won, not payment receipt date. ${conversion ? '<br><strong>Conversion rates.</strong> Total show rate divides shown calls by shown, no-show, and canceled calls. The second show rate excludes cancellations. Both rates exclude reschedules and calls awaiting an outcome. Total close rate divides period wins by shown calls. ' + (qualifiedByLead ? 'Qualified close rate divides period wins on leads marked Qualified (Opp) = Yes in Close by qualified first calls shown in that period. Wins follow the opportunity owner and date won. The rate is unavailable when there are zero qualified first calls shown.' : 'Qualified close rate uses wins matched to a qualified shown call for the same lead and closer, on or before the win date.') + '<br>' : D.pip_close_rate ? 'Close rate divides won opportunities by unique booked leads. Show rate uses its separate occurred-call cohort.' : qualifiedClose(D) ? 'Qualified close rate divides won opportunities by eligible qualified shown calls in the selected period.' : 'Close rate divides wins by shown plus no-show first calls.'} Call and win totals include the historical subtotal; departed closers stay out of the active roster. Other scorecard aggregates use their displayed eligible rows.<br>Post-call and cash snapshot: ${escapeHtml(previewStamp(D.scorecard_meta.as_of))} · Follow-up: ${escapeHtml(previewStamp(D.scorecard_meta.followup_as_of))} · QA: ${escapeHtml(previewStamp(D.qa_score_meta?.generated_at))}. Pre-call process snapshot: ${escapeHtml(previewStamp(D.adherence_meta?.generated_at))}. Call metrics use the reporting cutoff above.</div></section>`;
+      <div class="scorecard-note"><strong>Post-call adherence</strong> ${D.scorecard_meta.post_call_scoring === 'category_average' ? 'averages the recap email/SMS and next-step completion rates.' : 'counts calls with a recap email/SMS and a completed next step.'} Next step means a task, follow-up meeting or scheduled SMS. Both checks use the 12-hour window, and actions during the call count. Pending calls are excluded until their full window expires. Lost, Disqualified, Qualified = No and no-show calls are excluded; other existing exemptions are retained.<br>Follow-up: current lead owner’s last outbound call attempt or sent SMS/email; assignment dates do not reset the clock. Percentages describe current-book coverage, with all booking dates included.<br>Cash: the Close Cash Collected field on the selected period’s won opportunities; missing values stay blank. This is grouped by date won, not payment receipt date. ${conversion ? '<br><strong>Conversion rates.</strong> Total show rate divides shown calls by shown, no-show, and canceled calls. The second show rate excludes cancellations. Both rates exclude reschedules and calls awaiting an outcome. Total Close Rate divides period wins by unique first-call leads. Each lead counts once by original appointment date, including shows, no-shows, cancellations, reschedules and pending outcomes. ' + (qualifiedByLead ? 'Qualified close rate divides period wins on leads marked Qualified (Opp) = Yes in Close by qualified first calls shown in that period. Wins follow the opportunity owner and date won. The rate is unavailable when there are zero qualified first calls shown.' : 'Qualified close rate uses wins matched to a qualified shown call for the same lead and closer, on or before the win date.') + '<br>' : D.pip_close_rate ? 'Close rate divides won opportunities by unique booked leads. Show rate uses its separate occurred-call cohort.' : qualifiedClose(D) ? 'Qualified close rate divides won opportunities by eligible qualified shown calls in the selected period.' : 'Close rate divides wins by shown plus no-show first calls.'} Call and win totals include the historical subtotal; departed closers stay out of the active roster. Other scorecard aggregates use their displayed eligible rows.<br>Post-call and cash snapshot: ${escapeHtml(previewStamp(D.scorecard_meta.as_of))} · Follow-up: ${escapeHtml(previewStamp(D.scorecard_meta.followup_as_of))} · QA: ${escapeHtml(previewStamp(D.qa_score_meta?.generated_at))}. Pre-call process snapshot: ${escapeHtml(previewStamp(D.adherence_meta?.generated_at))}. Call metrics use the reporting cutoff above.</div></section>`;
   }
 
   function renderUntaggedMeetings(D) {
@@ -1818,28 +1810,28 @@ function totalShowCalls({shown, no_show, canceled}) {
 
     // ── BOARD 2: Opps Closed
     const dealSorted = [...reps].sort((a,b) => b.deals - a.deals);
-    const hasHistoricalClose = hasHistorical || D.scorecard_conversion?.historical.canceled;
+    const hasHistoricalClose = hasHistorical || D.scorecard_conversion?.historical.canceled || D.pip_close_rate?.selected?.groups.historical.booked;
     const closeValue = (rep, index) => {
       const counts = selectedConversionCounts(D, rep);
       const label = pctText(selectedCloseRate(D, rep));
       const tone = selectedCloseTone(D, rep, 'deals');
-      const hasDetails = counts ? counts.wins || totalShowCalls(counts) : closeRateBySource(D, rep)?.length;
+      const hasDetails = counts?.wins || closeRateBySource(D, rep)?.length;
       return hasDetails ? financialButton('close', index, label, tone)
         : `<span class="${tone}">${label}</span>`;
     };
     const b2Rows = dealSorted.map((r,i) => `<tr>
       <td><span class="${rkC(i)}">${i+1}</span>${repLabel(r)}</td>
       <td>${r.deals}</td>
-      <td>${r.exclude_meetings ? '—' : closeValue(r, D.reps.indexOf(r))}</td>
+      <td>${r.exclude_meetings && !D.closer_rates ? '—' : closeValue(r, D.reps.indexOf(r))}</td>
       <td>${moneyOrNA(r.aov)}</td>
     </tr>`).join('');
     const board2 = `
       <div class="board performance-board fade d2">
-        <div class="board-head"><div class="board-title">Opps Closed</div><div class="board-sub">${D.scorecard_conversion ? 'Conversion = wins ÷ first calls (includes cancellations)' : 'AOV = revenue ÷ closed deals'}</div></div>
+        <div class="board-head"><div class="board-title">Opps Closed</div><div class="board-sub">${D.scorecard_conversion ? 'Total Close Rate = wins ÷ unique booked leads' : 'AOV = revenue ÷ closed deals'}</div></div>
         <div class="board-table-scroll">
         <table>
           <colgroup><col style="width:44%"><col style="width:14%"><col style="width:20%"><col style="width:22%"></colgroup>
-          <thead><tr><th>Rep</th><th>Deals</th><th title="Won opportunities by date won divided by ${closeDenominatorLabel(D)}">${qualifiedClose(D) ? 'Qualified Close %' : 'Close %'}</th><th title="Month-to-date revenue divided by deals closed this month">AOV</th></tr></thead>
+          <thead><tr><th>Rep</th><th>Deals</th><th title="Won opportunities by date won divided by ${closeDenominatorLabel(D)}">${qualifiedClose(D) ? 'Qualified Close %' : 'Total Close Rate'}</th><th title="Month-to-date revenue divided by deals closed this month">AOV</th></tr></thead>
           <tbody>${b2Rows}${hasHistoricalClose ? `<tr class="historical-row"><td>Historical closers</td><td>${hist.deals}</td><td>${closeValue(hist, 'historical')}</td><td>${moneyOrNA(hist.deals ? hist.revenue/hist.deals : null)}</td></tr>` : ''}</tbody>
           <tfoot><tr><td>Team Total</td><td>${D.total_deals}</td><td>${closeValue(null, 'team')}</td><td>${moneyOrNA(D.team_aov)}</td></tr></tfoot>
         </table>
@@ -1926,7 +1918,7 @@ function totalShowCalls({shown, no_show, canceled}) {
   }
 
   function closeDenominatorLabel(D) {
-    if (D.scorecard_conversion) return 'first calls (shows + no-shows + cancellations)';
+    if (D.scorecard_conversion) return 'unique booked first-call leads';
     return D.pip_close_rate ? 'booked leads' : qualifiedClose(D) ? 'qualified shown calls' : 'first calls (shown + no-show)';
   }
 
@@ -2103,7 +2095,7 @@ function totalShowCalls({shown, no_show, canceled}) {
   window.downloadCSV = function() {
     if (!window._dashData) return;
     const D = window._dashData;
-    const rows = [['Rep','Revenue','Deals','Quota','% to Quota','Revenue per Booked Call','AOV','First calls with an outcome','Shown','Qualified',D.scorecard_conversion ? 'Conversion incl. cancellations (%)' : D.pip_close_rate ? 'Close Rate / Unique Booked Leads (%)' : qualifiedClose(D) ? 'Qualified Close Rate (%)' : 'Close Rate / First Calls (%)','Show Rate','Qualification Rate','No Shows','Unresolved Outcomes','Pre-call Adherence','Post-call Adherence (%)',...(D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome'
+    const rows = [['Rep','Revenue','Deals','Quota','% to Quota','Revenue per Booked Call','AOV','First calls with an outcome','Shown','Qualified',D.scorecard_conversion ? 'Total Close Rate (%)' : D.pip_close_rate ? 'Close Rate / Unique Booked Leads (%)' : qualifiedClose(D) ? 'Qualified Close Rate (%)' : 'Close Rate / First Calls (%)','Show Rate','Qualification Rate','No Shows','Unresolved Outcomes','Pre-call Adherence','Post-call Adherence (%)',...(D.qa_score_meta?.qualification_basis === 'avoma_meeting_outcome'
       ? ['Qualified QA Score (/5)', 'Qualified QA Scored Calls', 'Qualified QA Score (%)']
       : ['QA Score (/5)', 'QA Scored Calls', 'QA Score (%)']),'Email/SMS <=12h AND Next Step Created <=12h (%)','12h Calls With Both Actions','12h Eligible Calls','12h Pending Calls','Hot <=72h (%)','Hot Overdue Leads',...(D.general_followup_5d ? ['Warm <=5d (%)','Warm Overdue Leads','General <=5d (%)','General Overdue Leads'] : ['Warm General <=5d (%)','Warm General Overdue Leads']),'Cash Collected ($)','Cash Fields Filled','Cash Fields Missing']];
     const bookedRule = D.sales_followup?.version >= 3;
@@ -2130,7 +2122,7 @@ function totalShowCalls({shown, no_show, canceled}) {
         r.exclude_meetings ? 'N/A' : r.booked,
         r.exclude_meetings ? 'N/A' : r.shown,
         r.exclude_meetings ? 'N/A' : (r.qualified ?? ''),
-        r.exclude_meetings || selectedCloseRate(D,r) == null ? '' : pctText(selectedCloseRate(D,r)),
+        (r.exclude_meetings && !D.closer_rates) || selectedCloseRate(D,r) == null ? '' : pctText(selectedCloseRate(D,r)),
         r.exclude_meetings || !(r.occurred_calls ?? r.booked) ? 'N/A' : r.show_rate + '%',
         r.qualification_rate == null ? '' : r.qualification_rate + '%',
         r.no_shows,
@@ -2150,7 +2142,7 @@ function totalShowCalls({shown, no_show, canceled}) {
       ]);
     }
     const h = D.historical_closers;
-    const includeHistorical = h && (h.booked || h.deals || D.scorecard_conversion?.historical.canceled);
+    const includeHistorical = h && (h.booked || h.deals || D.scorecard_conversion?.historical.canceled || D.pip_close_rate?.selected?.groups.historical.booked);
     if (includeHistorical) {
       const row = Array(rows[0].length).fill('');
       const values = {0:'Historical closers',1:h.revenue.toFixed(2),2:h.deals,5:h.booked ? (h.revenue/h.booked).toFixed(2) : '',6:h.deals ? (h.revenue/h.deals).toFixed(2) : '',7:h.booked,8:h.shown,9:h.qualified,10:pctText(selectedCloseRate(D,h)),11:pctText(h.show_rate),12:pctText(h.qualification_rate),13:h.no_shows,14:h.unresolved_calls};
@@ -2185,14 +2177,18 @@ function totalShowCalls({shown, no_show, canceled}) {
       ...salesFollowupCsv(D.sales_followup?.team),
     ]);
     if (D.scorecard_conversion) {
-      rows[0].push('Opps Closed First Calls (Including Cancellations)');
-      const groups = [...reps.map(rep => selectedConversionCounts(D, rep)),
-        ...(includeHistorical ? [selectedConversionCounts(D, h)] : []), selectedConversionCounts(D)];
-      groups.forEach((group, index) => rows[index + 1].push(group ? totalShowCalls(group) : ''));
+      rows[0].push('Qualified Wins', 'Qualified First Calls Shown', 'Qualified Close Rate (%)');
+      const groups = [...reps, ...(includeHistorical ? [h] : []), null];
+      groups.forEach((rep, index) => {
+        const counts = selectedConversionCounts(D, rep);
+        const summary = !rep ? D.closer_rates?.team : rep === h ? D.closer_rates?.historical : D.closer_rates?.reps[rep.name];
+        const rate = summary ? summary.qualified_rate : counts.qualified ? (100 * counts.qualified_wins / counts.qualified).toFixed(2) : null;
+        rows[index + 1].push(counts.qualified_wins, counts.qualified, rate == null ? '' : pctText(rate));
+      });
     }
     if (D.pip_close_rate) {
       const {selected, trailing} = D.pip_close_rate;
-      rows[0].push(D.scorecard_conversion ? 'Selected-Period PIP Unique Booked Leads' : 'Unique Booked Leads for Close Rate', 'Trailing 14-day Wins', 'Trailing 14-day Booked Leads',
+      rows[0].push('Selected-Period PIP Unique Booked Leads', 'Trailing 14-day Wins', 'Trailing 14-day Booked Leads',
         'Trailing 14-day Close Rate (%)', 'Trailing Window Start', 'Trailing Window End', 'Source Cutoff');
       const ids = [...reps.map(rep => rep.rep_owner_id), ...(includeHistorical ? ['historical'] : []), 'team'];
       ids.forEach((id, index) => {
