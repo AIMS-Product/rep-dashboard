@@ -202,9 +202,10 @@ def enrich(dashboard, capture):
 
 def add_followup_snapshot(dashboard, capture):
     """Use verified current owners/statuses; never relabel failed reads compliant."""
+    # Keep the published General key stable. The hours field defines the window.
     definitions = [('hot_followup_72h', 72, {'stat_kY1aMGKOui3jjlgniY2LQWMadXN78cr7vTHVMPDCliy'}),
-                   ('warm_followup_5d', 120, {'stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5',
-                                            'stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh'})]
+                   ('warm_followup_5d', 120, {'stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5'}),
+                   ('general_followup_5d', 14 * 24, {'stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh'})]
     as_of = parse_datetime(capture['meta']['started_at'])
     errors = [row for row in capture['results'] if row.get('error')]
     if errors:

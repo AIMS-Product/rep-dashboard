@@ -41,6 +41,22 @@ class PreviewIntegrationTests(unittest.TestCase):
         self.assertEqual(excluded['reps'][0]['adherence']['pre_call_pct'], 75)
         self.assertEqual(len(excluded['reps'][0]['adherence']['lead_cohorts']['next_step_12h']['exempt']), 1)
 
+    def test_general_expires_at_fourteen_elapsed_days(self):
+        dashboard = {'reps': [dict(name='Rep', rep_owner_id='rep')], 'scorecard_meta': {}}
+        status = 'stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh'
+        def item(sent, sender='rep'):
+            return {'lead': dict(id=sent, owner_id='rep', status_id=status, business_line=''),
+                    'activities': [dict(_type='SMS', direction='outbound', status='sent',
+                                        date_sent=sent, user_id=sender)]}
+        cutoff = '2026-12-15T12:00:00Z'
+        result = add_followup_snapshot(dashboard, {
+            'meta': {'started_at': cutoff, 'ended_at': cutoff},
+            'results': [item('2026-12-01T12:00:00Z'), item('2026-12-01T12:00:01Z'),
+                        item('2026-12-05T12:00:00Z'), item('2026-12-14T12:00:00Z', 'other')]})
+        general = result['general_followup_5d']
+        self.assertEqual((general['hours'], general['done'], general['overdue']), (336, 2, 2))
+        self.assertEqual(result['warm_followup_5d']['eligible'], 0)
+
     def test_followup_uses_verified_current_owner_and_correct_status_window(self):
         hot='stat_kY1aMGKOui3jjlgniY2LQWMadXN78cr7vTHVMPDCliy'
         warm='stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5'
