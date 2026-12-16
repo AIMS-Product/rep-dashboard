@@ -11,6 +11,7 @@ from avoma_scores import summarize_avoma_scores
 from build_adherence_preview import CloseClient, add_adherence_to_dashboard, load_env_value
 from collect_scorecard_preview import add_followup_snapshot, cohort_for_rep, collect, enrich
 from collect_shared_followup import collect_followup
+from general_followup import apply_general, collect_general
 from dashboard_qa import apply_avoma_scores, capture_avoma_qa
 from scorecard_rules import cash_collected
 from shared_close_meetings import SharedCloseMeetings
@@ -80,6 +81,8 @@ def build_views(base, canonical, cutoff, meetings, close_key, private_dir):
     starts = [month_start, *(datetime.combine(date.fromisoformat(key), time.min, PACIFIC) for key in weeks)]
     evaluations, emails = capture_avoma_qa(min(starts), cutoff, private_dir / 'avoma-evidence.private.json')
 
+    general = collect_general(close_key, followup, opportunities.values(), meetings, canonical, cutoff) if meetings else None
+
     def project(scope, start, end):
         dashboard = add_adherence_to_dashboard(
             deepcopy(base), extract=extract, month_override=month, as_of=cutoff,
@@ -94,6 +97,8 @@ def build_views(base, canonical, cutoff, meetings, close_key, private_dir):
         qa, metadata = summarize_avoma_scores(evaluations, start, end, cutoff)
         apply_avoma_scores(dashboard, qa, metadata, emails)
         add_followup_snapshot(dashboard, followup)
+        if general is not None:
+            apply_general(dashboard['general_followup_5d'], general, scope['opportunities'], cutoff)
         attach_cash_summary(dashboard, scope['opportunities'])
         return dashboard
 

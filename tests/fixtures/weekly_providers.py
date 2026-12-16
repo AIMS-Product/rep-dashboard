@@ -11,7 +11,7 @@ import requests
 
 OWNER = "cf_gOfS9pFwext58oberEegLyix8hZzeHrxhCZOVh3P3rd"
 OFFER = "cf_aJlNlilQZIgLLuhcymNN8fiOzewnFxrbWjLZFPmsucO"
-WARM = "stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh"
+WARM = "stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5"
 PIPELINE = "pipe_78hyBUVS7IKikGEmstObu1"
 USERS = [
     dict(id="user_scott", first_name="Scott", last_name="Seymour", email="scott@example.test"),
@@ -119,6 +119,8 @@ def route(url, method="GET", params=None):
         "user": USERS,
         "outcome": [{"id": "outcome_completed", "label": "Completed"}],
         "activity/meeting": MEETINGS,
+        "activity/status_change/lead": [dict(lead_id="lead_joe", old_status_id="stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh",
+                                             new_status_id="won", date_created="2026-11-02T17:00:00Z")],
         "activity/email": EMAILS,
         "activity/sms": SMS,
         "activity": [{**row, "_type": "SMS"} for row in SMS],
