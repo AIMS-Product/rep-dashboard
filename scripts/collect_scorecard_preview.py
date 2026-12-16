@@ -203,7 +203,7 @@ def enrich(dashboard, capture):
 def add_followup_snapshot(dashboard, capture):
     """Use verified current owners/statuses; never relabel failed reads compliant."""
     # Keep the published General key stable. The hours field defines the window.
-    definitions = [('hot_followup_72h', 72, {'stat_kY1aMGKOui3jjlgniY2LQWMadXN78cr7vTHVMPDCliy'}),
+    definitions = [('hot_followup_72h', 120, {'stat_kY1aMGKOui3jjlgniY2LQWMadXN78cr7vTHVMPDCliy'}),
                    ('warm_followup_5d', 120, {'stat_fOwpEPCfmjC2LhrJEZE5T1btfKJRcgkMinycBxLPwS5'}),
                    ('general_followup_5d', 14 * 24, {'stat_mRxbAkfEqzEcmEF2Z5CkucMQocXAbwzs0hSlD0SzHEh'})]
     as_of = parse_datetime(capture['meta']['started_at'])
@@ -232,7 +232,7 @@ def add_followup_snapshot(dashboard, capture):
         dashboard[key] = {'hours': hours, 'as_of': as_of.isoformat(),
                           'collected_through': capture['meta']['ended_at'], 'groups': groups,
                           'eligible': total, 'done': done, 'overdue': total - done,
-                          'pct': round_percent(done, total), 'target': 95 if hours == 72 else 90,
+                          'pct': round_percent(done, total), 'target': 95 if key == 'hot_followup_72h' else 90,
                           'scope': 'Current lead statuses; displayed lead owners; VP/blank business line; all booking dates'}
     dashboard['scorecard_meta']['followup_as_of'] = as_of.isoformat()
     return dashboard

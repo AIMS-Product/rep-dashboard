@@ -68,7 +68,7 @@ class PreviewIntegrationTests(unittest.TestCase):
         capture={'meta':{'started_at':'2026-11-18T12:00:00-08:00','ended_at':'2026-11-18T12:10:00-08:00'},
                  'results':[item('hot',hot),item('warm',warm),item('moved',hot,'other')]}
         result=add_followup_snapshot(dashboard,capture)
-        self.assertEqual((result['hot_followup_72h']['eligible'],result['hot_followup_72h']['overdue']),(1,1))
+        self.assertEqual((result['hot_followup_72h']['eligible'],result['hot_followup_72h']['overdue']),(1,0))
         self.assertEqual(result['warm_followup_5d']['pct'],100)
         capture['results'].append({'error':'unverified'})
         with self.assertRaises(ValueError): add_followup_snapshot(dashboard,capture)

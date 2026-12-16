@@ -74,6 +74,10 @@ def main():
             user_map=reader.user_map, roster=roster, cutoff=cutoff,
             rules_version=raw['rules_version'],
         )
+    canonical['close_meeting_outcomes'] = {
+        row['id']: row.get('label') or row.get('name') or ''
+        for row in reader.pages('outcome/') if row.get('id')
+    }
     (args.output/'canonical.json').write_text(json.dumps(canonical,indent=2)+'\n');(args.output/'canonical.json').chmod(0o600)
     (args.output/'mtd.json').write_text(json.dumps(mtd,indent=2)+'\n')
     render_page(mtd,args.mtd_root,args.output/'mtd.html')

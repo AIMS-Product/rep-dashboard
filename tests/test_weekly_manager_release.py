@@ -36,6 +36,7 @@ class WeeklyManagerReleaseTests(unittest.TestCase):
             release, traffic = build_fixture_release(Path(directory))
             manifest = verify_release(release)
             rep = read_json(release / "rep.json")
+            self.assertEqual(rep["general_followup_5d"]["won_60d"], 1)
             manager = read_json(release / "manager.json")
             mtd = read_json(release / "mtd.json")
             self.assertEqual({view["publication"]["release_id"] for view in (rep, manager, mtd)},
