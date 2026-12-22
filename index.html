@@ -902,7 +902,7 @@ function previewCloseTone(group) {
 function renderCloseRatePreview(report) {
   if (!report.pip_close_rate) return '';
   if (report.pip_close_rate.status !== 'verified_scope') {
-    return '<section class="board pip-board"><div class="board-head"><h2 class="board-title">PIP Close Rate</h2><p class="board-sub">Unavailable while booking evidence is being reconciled.</p></div></section>';
+    return '<section class="board pip-board"><div class="board-head"><h2 class="board-title">PIP Early-Warning Rate (unique first-call leads)</h2><p class="board-sub">Unavailable while booking evidence is being reconciled.</p></div></section>';
   }
   const {thresholds, trailing, selected} = report.pip_close_rate;
   const windowLabel = report.period ? 'Selected week' : 'Month to date';
@@ -936,9 +936,9 @@ function renderCloseRatePreview(report) {
   if (historical.wins || historical.booked || selected.groups.historical.wins || selected.groups.historical.booked) reps.push(row('Historical closers', historical, selected.groups.historical));
   return `<section class="board pip-board" id="pip-close-rate" aria-labelledby="pip-heading">
     <div class="board-head pip-head">
-      <div><h2 class="board-title" id="pip-heading">PIP Close Rate (unique first-call leads)</h2>
+      <div><h2 class="board-title" id="pip-heading">PIP Early-Warning Rate (unique first-call leads)</h2>
         <p class="board-sub">${windowLabel} from ${dateLabel(selected.start)} · Trailing 14 days from ${dateLabel(trailing.start)} · Cutoff ${previewStamp(trailing.cutoff)} (exclusive)</p></div>
-      <div class="pip-legend" aria-label="Close-rate reference lines">${legend}</div>
+      <div class="pip-legend" aria-label="PIP reference lines">${legend}</div>
     </div>
     <div class="board-table-scroll"><table><thead><tr><th scope="col">Rep</th><th scope="col">${windowLabel} · wins / leads</th><th scope="col">14 days · wins / leads</th>
       <th scope="col">14-day rate</th><th scope="col" class="pip-chart">0–${axisMax}%</th></tr></thead>
@@ -2221,7 +2221,7 @@ function totalShowCalls({shown, no_show, canceled}) {
     if (D.pip_close_rate) {
       const {selected, trailing} = D.pip_close_rate;
       rows[0].push('Selected-Period PIP Unique Booked Leads', 'Trailing 14-day Wins', 'Trailing 14-day Booked Leads',
-        'Trailing 14-day Close Rate (%)', 'Trailing Window Start', 'Trailing Window End', 'Source Cutoff');
+        'Trailing 14-day PIP Rate (unique leads, %)', 'Trailing Window Start', 'Trailing Window End', 'Source Cutoff');
       const ids = [...reps.map(rep => rep.rep_owner_id), ...(includeHistorical ? ['historical'] : []), 'team'];
       ids.forEach((id, index) => {
         const group = trailing?.groups[id];
