@@ -1358,13 +1358,20 @@ function selectedConversionCounts(report, rep) {
     return group.eligible ? Math.round(100 * group.touched / group.eligible) : null;
   }
 
+  // Leads where the meeting host and the deal owner do not agree. They are not scored until someone checks them.
+  function generalReview(g) {
+    if (!g.review_leads?.length) return '';
+    const links = g.review_leads.map((id, i) => `<a href="https://app.close.com/lead/${encodeURIComponent(id)}/" target="_blank" rel="noopener">${i + 1}</a>`);
+    return `<small>Review: ${links.join(' ')}</small>`;
+  }
+
   function generalReport(D) {
     const block = D.general_followup_5d;
     if (block?.touched == null) return '';
     const row = (g, index) => {
       const name = index === 'team' ? 'Team total' : g.name;
       const open = g.eligible ? `<button class="adherence-btn" type="button" data-followup-key="general_followup_5d" data-followup-group="${index}" aria-label="Review General leads for ${escapeHtml(name)}">${g.eligible}</button>` : '0';
-      return `<tr><td>${escapeHtml(name)}</td><td>${open}</td><td>${pctText(generalTouchRate(g))}<small>${g.touched} / ${g.eligible}</small></td><td class="${g.overdue ? 'score-low' : ''}">${g.overdue}</td><td>${g.won_60d ?? '—'}</td></tr>`;
+      return `<tr><td>${escapeHtml(name)}</td><td>${open}</td><td>${pctText(generalTouchRate(g))}<small>${g.touched} / ${g.eligible}</small></td><td class="${g.overdue ? 'score-low' : ''}">${g.overdue}${generalReview(g)}</td><td>${g.won_60d ?? '—'}</td></tr>`;
     };
     return `<div class="board-head"><div class="board-title">General follow-up</div><div class="board-sub">Select an open count to review each lead</div></div>
       <div class="board-table-scroll"><table aria-label="General follow-up"><thead><tr><th>Closer</th><th>Open now</th><th>Touched in 14 days<small>Current owner</small></th><th>Needs action</th><th>Won within 60 days<small>Won in selected period</small></th></tr></thead>
