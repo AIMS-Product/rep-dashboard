@@ -384,12 +384,12 @@
 
     // Board 2: Deals
     const dealSorted = [...reps].sort((a,b) => b.deals - a.deals || b.revenue - a.revenue);
-    const b2 = dealSorted.map((r,i) => `<tr><td><span class="rank ${rc(i)}">${i+1}</span>${repLabel(r)}</td><td class="r">${r.deals}</td><td class="r">${r.exclude_meetings ? '<span style="color:var(--text-faint)">N/A</span>' : r.close_rate+'%'}</td></tr>`).join('');
+    const b2 = dealSorted.map((r,i) => `<tr><td><span class="rank ${rc(i)}">${i+1}</span>${repLabel(r)}</td><td class="r">${r.deals}</td><td class="r">${r.exclude_meetings ? '<span style="color:var(--text-faint)">N/A</span>' : (r.close_rate == null ? '—' : r.close_rate+'%')}</td></tr>`).join('');
 
     // Board 3: Meetings
     const meetSorted = [...reps].sort((a,b) => b.booked - a.booked);
     const naA = '<span style="color:var(--text-faint)">N/A</span>';
-    const b3 = meetSorted.map((r,i) => `<tr><td><span class="rank ${rc(i)}">${i+1}</span>${repLabel(r)}</td><td class="r">${r.exclude_meetings ? naA : r.booked}</td><td class="r">${r.exclude_meetings ? naA : r.shown}</td><td class="r">${r.exclude_meetings ? naA : r.show_rate+'%'}</td></tr>`).join('');
+    const b3 = meetSorted.map((r,i) => `<tr><td><span class="rank ${rc(i)}">${i+1}</span>${repLabel(r)}</td><td class="r">${r.exclude_meetings ? naA : (D.metric_definitions?.close_rate === 'won_opportunities_by_date_won_over_unique_booked_leads' ? (r.close_rate_denominator ?? '—') : r.booked)}</td><td class="r">${r.exclude_meetings ? naA : r.shown}</td><td class="r">${r.exclude_meetings ? naA : r.show_rate+'%'}</td></tr>`).join('');
 
     el.innerHTML = `
       <div class="top-bar">
@@ -459,9 +459,9 @@
             <div class="board-sub">New meetings · show rate</div>
           </div>
           <table class="bt">
-            <thead><tr><th>Rep</th><th class="r">Booked</th><th class="r">Shown</th><th class="r">Show %</th></tr></thead>
+            <thead><tr><th>Rep</th><th class="r">${D.metric_definitions?.close_rate === 'won_opportunities_by_date_won_over_unique_booked_leads' ? 'Booked leads' : 'Booked'}</th><th class="r">Shown</th><th class="r">${D.metric_definitions?.close_rate === 'won_opportunities_by_date_won_over_unique_booked_leads' ? 'Show % of resolved calls' : 'Show %'}</th></tr></thead>
             <tbody>${b3}</tbody>
-            <tfoot><tr><td>Team Total</td><td class="r">${D.total_booked}</td><td class="r">${D.total_shown}</td><td class="r">${D.team_show_rate}%</td></tr></tfoot>
+            <tfoot><tr><td>Team Total</td><td class="r">${(D.metric_definitions?.close_rate === 'won_opportunities_by_date_won_over_unique_booked_leads' ? (D.close_rate_denominator ?? '—') : D.total_booked)}</td><td class="r">${D.total_shown}</td><td class="r">${D.team_show_rate}%</td></tr></tfoot>
           </table>
         </div>
       </div>
@@ -540,9 +540,9 @@
         r.deals,
         r.quota || '',
         r.quota ? r.pct_to_quota + '%' : 'N/A',
-        r.exclude_meetings ? 'N/A' : r.booked,
+        r.exclude_meetings ? 'N/A' : (D.metric_definitions?.close_rate === 'won_opportunities_by_date_won_over_unique_booked_leads' ? (r.close_rate_denominator ?? '—') : r.booked),
         r.exclude_meetings ? 'N/A' : r.shown,
-        r.exclude_meetings ? 'N/A' : r.close_rate + '%',
+        r.exclude_meetings ? 'N/A' : r.close_rate == null ? '—' : r.close_rate + '%',
         r.exclude_meetings ? 'N/A' : r.show_rate + '%',
       ]);
     }
@@ -552,7 +552,7 @@
       D.total_deals,
       D.team_quota || '',
       D.pct_team_quota + '%',
-      D.total_booked,
+      (D.metric_definitions?.close_rate === 'won_opportunities_by_date_won_over_unique_booked_leads' ? (D.close_rate_denominator ?? '—') : D.total_booked),
       D.total_shown,
       D.team_close_rate + '%',
       D.team_show_rate + '%',
